@@ -88,9 +88,7 @@ const state = {
   view: 'home',
   cat: 'الكل',
   sort: '',
-  selectedId: null,
-  editingId: null,
-  pendingDeleteId: null
+  selectedId: null
 };
 
 const findProduct = (id) => state.products.find((p) => String(p.id) === String(id));
@@ -144,18 +142,6 @@ const applyTheme = () => {
 /* =========================================================
    3. View Components
    ========================================================= */
-const renderShippingBar = () => {
-  const sub = cartSubtotal();
-  const remaining = Math.max(0, FREE_SHIPPING_MIN - sub);
-  const text =
-    sub >= FREE_SHIPPING_MIN
-      ? 'تم تفعيل الشحن المجاني لطلبك'
-      : sub === 0
-      ? `الشحن مجاني للطلبات من ${money(FREE_SHIPPING_MIN)}`
-      : `أضف منتجات بقيمة ${money(remaining)} للحصول على شحن مجاني`;
-  return `<p class="shipping-line${sub >= FREE_SHIPPING_MIN ? ' is-free' : ''}">${text}</p>`;
-};
-
 /* ---------- category icons ---------- */
 const ICON = {
   all: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2l1.9 4.6 4.6 1.9-4.6 1.9L12 16.2l-1.9-4.6L5.5 9.7l4.6-1.9z"/><path d="M18.4 15.2l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>',
@@ -220,8 +206,6 @@ const renderHome = () => {
       <button id="clear-q" class="clear-btn" type="button" aria-label="مسح البحث" ${hasQuery ? '' : 'hidden'}>×</button>
     </div>
 
-    ${renderShippingBar()}
-
     <div class="section-head" id="collection">
       <h2>${hasQuery ? 'نتائج البحث' : 'منتجات مميزة'}</h2>
       <button class="link-btn" data-a="reset-filter">عرض الكل</button>
@@ -269,7 +253,6 @@ const renderCart = () => {
 
   return `
     <h1 class="page-title">سلة التسوق</h1>
-    ${renderShippingBar()}
     <div class="panel">
       ${items
         .map(
@@ -362,65 +345,6 @@ const renderOrders = () => {
   `;
 };
 
-const renderAdmin = () => {
-  const editing = state.editingId ? findProduct(state.editingId) : null;
-  return `
-    <div class="admin-heading"><span class="eyebrow">إدارة المتجر</span><h1 class="page-title">لوحة البائع</h1><p class="muted">إدارة مجموعتك ومنتجاتك من مكان واحد.</p></div>
-    <div class="panel">
-      <h2 class="section-title">${editing ? 'تعديل المنتج' : 'إضافة منتج جديد'}</h2>
-      <div class="form-grid">
-        <div class="field">
-          <label for="p-title">اسم المنتج</label>
-          <input id="p-title" class="input" value="${esc(editing?.t || '')}" placeholder="مثال: لوحة مفاتيح ميكانيكية">
-        </div>
-        <div class="field">
-          <label for="p-price">السعر (ج.م)</label>
-          <input id="p-price" class="input" type="number" min="1" value="${esc(editing?.price || '')}" placeholder="500">
-        </div>
-        <div class="field">
-          <label for="p-cat">القسم</label>
-          <input id="p-cat" class="input" value="${esc(editing?.cat || '')}" placeholder="إلكترونيات">
-        </div>
-        <div class="field"><label for="p-image">رابط صورة المنتج</label><input id="p-image" class="input" type="url" value="${esc(editing?.image || '')}" placeholder="https://..."></div>
-        <div class="field"><label for="p-emoji">رمز احتياطي عند عدم وجود صورة</label><input id="p-emoji" class="input" value="${esc(editing?.e || '')}" placeholder="✧"></div>
-        <div class="field">
-          <label for="p-desc">الوصف</label>
-          <input id="p-desc" class="input" value="${esc(editing?.d || '')}" placeholder="وصف مختصر للمنتج">
-        </div>
-        <div id="admin-err" class="err-msg" role="alert"></div>
-        <div class="actions-row">
-          <button class="btn btn-primary" data-a="save-product">
-            ${editing ? 'حفظ التعديلات' : 'إضافة المنتج'}
-          </button>
-          ${editing ? `<button class="btn" data-a="cancel-edit">إلغاء</button>` : ''}
-        </div>
-      </div>
-    </div>
-
-    <div class="panel">
-      <h2 class="section-title">المنتجات الحالية (${state.products.length})</h2>
-      ${state.products
-        .map(
-          (p) => `
-        <div class="row">
-          <div>
-            <strong>${esc(p.e)} ${esc(p.t)}</strong>
-            <div class="muted">${esc(p.cat)} · ${money(p.price)}</div>
-          </div>
-          <div class="actions-row" style="margin:0">
-            <button class="btn" data-a="edit" data-id="${p.id}">تعديل</button>
-            <button class="btn btn-danger" data-a="del" data-id="${p.id}">
-              ${String(state.pendingDeleteId) === String(p.id) ? 'تأكيد الحذف؟' : 'حذف'}
-            </button>
-          </div>
-        </div>
-      `
-        )
-        .join('')}
-    </div>
-  `;
-};
-
 const visibleCount = () => {
   const q = norm(($('#q')?.value || '').trim());
   return state.products.filter(
@@ -441,8 +365,7 @@ const render = () => {
     home: renderHome,
     item: renderItem,
     cart: renderCart,
-    orders: renderOrders,
-    admin: renderAdmin
+    orders: renderOrders
   };
 
   const prev = $('#q');
@@ -482,10 +405,8 @@ document.addEventListener('click', (e) => {
   const action = btn.dataset.a;
   const id = btn.dataset.id;
 
-  if (['home', 'cart', 'orders', 'admin'].includes(action)) {
+  if (['home', 'cart', 'orders'].includes(action)) {
     state.view = action;
-    state.pendingDeleteId = null;
-    if (action !== 'admin') state.editingId = null;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } else if (action === 'collection') {
     $('#collection')?.scrollIntoView({ behavior: 'smooth' });
@@ -524,52 +445,6 @@ document.addEventListener('click', (e) => {
       state.cart[id] -= 1;
       if (state.cart[id] <= 0) delete state.cart[id];
     }
-  } else if (action === 'edit') {
-    state.editingId = id;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  } else if (action === 'cancel-edit') {
-    state.editingId = null;
-  } else if (action === 'del') {
-    if (String(state.pendingDeleteId) !== String(id)) {
-      state.pendingDeleteId = id;
-      const hashView = location.hash.replace('#', '');
-if (['home', 'cart', 'orders', 'admin', 'item'].includes(hashView)) {
-  state.view = hashView;
-  if (hashView === 'item') state.selectedId = state.products[0] && state.products[0].id;
-}
-
-render();
-      return;
-    }
-    state.products = state.products.filter((p) => String(p.id) !== String(id));
-    delete state.cart[id];
-    if (String(state.editingId) === String(id)) state.editingId = null;
-    state.pendingDeleteId = null;
-    showToast('تم حذف المنتج');
-  } else if (action === 'save-product') {
-    const t = $('#p-title').value.trim();
-    const price = Number($('#p-price').value);
-    const cat = $('#p-cat').value.trim() || 'متنوع';
-    const eEmoji = $('#p-emoji').value.trim() || '✧';
-    const image = $('#p-image').value.trim();
-    const d = $('#p-desc').value.trim();
-
-    if (!t || !(price > 0)) {
-      $('#admin-err').textContent = 'اكتب اسم المنتج وسعرًا أكبر من صفر.';
-      return;
-    }
-
-    if (state.editingId) {
-      const idx = state.products.findIndex((p) => String(p.id) === String(state.editingId));
-      if (idx > -1) {
-        state.products[idx] = { ...state.products[idx], t, price, cat, e: eEmoji, image, d };
-      }
-      state.editingId = null;
-      showToast('تم تعديل المنتج');
-    } else {
-      state.products.unshift({ id: Date.now(), t, price, cat, e: eEmoji, image, d });
-      showToast('تمت إضافة المنتج');
-    }
   } else if (action === 'order') {
     const nm = $('#nm').value.trim();
     const ph = normalizeDigits($('#ph').value.trim());
@@ -597,13 +472,7 @@ render();
   }
 
   saveState();
-  const hashView = location.hash.replace('#', '');
-if (['home', 'cart', 'orders', 'admin', 'item'].includes(hashView)) {
-  state.view = hashView;
-  if (hashView === 'item') state.selectedId = state.products[0] && state.products[0].id;
-}
-
-render();
+  render();
 });
 
 document.addEventListener('input', (e) => {
@@ -648,18 +517,12 @@ $('#theme-toggle').addEventListener('click', () => {
 document.addEventListener('change', (e) => {
   if (e.target.id === 'sort') {
     state.sort = e.target.value;
-    const hashView = location.hash.replace('#', '');
-if (['home', 'cart', 'orders', 'admin', 'item'].includes(hashView)) {
-  state.view = hashView;
-  if (hashView === 'item') state.selectedId = state.products[0] && state.products[0].id;
-}
-
-render();
+    render();
   }
 });
 
 const hashView = location.hash.replace('#', '');
-if (['home', 'cart', 'orders', 'admin', 'item'].includes(hashView)) {
+if (['home', 'cart', 'orders', 'item'].includes(hashView)) {
   state.view = hashView;
   if (hashView === 'item') state.selectedId = state.products[0] && state.products[0].id;
 }
