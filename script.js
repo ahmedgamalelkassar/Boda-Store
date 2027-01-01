@@ -190,7 +190,7 @@ const renderGrid = () => {
         <div class="product-visual">
           <button class="card-pic" data-a="open" data-id="${p.id}" aria-label="تفاصيل ${esc(p.t)}">${productImage(p)}</button>
         </div>
-        <div class="card-meta"><span>${esc(p.cat)}</span><span class="tiny-dot">●</span><span>سوقنا</span></div>
+        
         <button class="card-title" data-a="open" data-id="${p.id}">${esc(p.t)}</button>
         <div class="card-footer">
           <div class="price">${money(p.price)}</div>
@@ -202,7 +202,6 @@ const renderGrid = () => {
 };
 
 const renderHome = () => {
-  const cats = ['الكل', ...new Set(state.products.map((p) => p.cat))];
   const current = ($('#q')?.value || '').trim();
   const hasQuery = Boolean(current);
   const visible = state.products.filter(
@@ -219,14 +218,6 @@ const renderHome = () => {
       <span class="search-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10.9" cy="10.9" r="6.6"/><path d="m15.9 15.9 4.3 4.3"/></svg></span>
       <input id="q" class="search-input" type="search" placeholder="ابحث عن منتجات، ماركات..." aria-label="بحث عن منتج" value="${esc(current)}">
       <button id="clear-q" class="clear-btn" type="button" aria-label="مسح البحث" ${hasQuery ? '' : 'hidden'}>×</button>
-    </div>
-
-    <div class="chips" role="tablist" aria-label="أقسام المتجر">
-      ${cats
-        .map(
-          (c) => `<button class="chip ${c === state.cat ? 'active' : ''}" data-a="cat" data-id="${esc(c)}" role="tab" aria-selected="${c === state.cat}">${catIcon(c)}<span>${esc(c)}</span></button>`
-        )
-        .join('')}
     </div>
 
     ${renderShippingBar()}
@@ -257,7 +248,7 @@ const renderHome = () => {
 
 const renderItem = () => {
  const p=findProduct(state.selectedId); if(!p) return `<div class="empty-state"><p class="muted">المنتج غير موجود.</p><button class="btn btn-primary" data-a="home">العودة للمتجر</button></div>`;
- return `<div class="breadcrumb"><button data-a="home">الرئيسية</button><span>/</span><span>${esc(p.cat)}</span><span>/</span><b>${esc(p.t)}</b></div><div class="panel detail-panel"><div class="detail-layout"><div class="detail-visual">${productImage(p)}</div><div class="detail-copy"><span class="eyebrow">${esc(p.cat)} · اختيار سوقنا</span><h1 class="page-title">${esc(p.t)}</h1><p class="detail-description">${esc(p.d||'اختيار مميز من مجموعة سوقنا.')}</p><div class="detail-price">${money(p.price)}</div><div class="detail-assurance"><span>✧</span> اختيار يستحقّ مكانه في يومك</div><div class="actions-row"><button class="btn btn-primary detail-add" data-a="add" data-id="${p.id}">أضف إلى السلة <span>↗</span></button><button class="btn" data-a="home">متابعة التسوق</button></div><div class="detail-benefits"><span>◇ دفع عند الاستلام</span><span>◇ شحن مجاني فوق ١٬٠٠٠ ج.م</span></div></div></div></div>`;
+ return `<div class="breadcrumb"><button data-a="home">الرئيسية</button><span>/</span><b>${esc(p.t)}</b></div><div class="panel detail-panel"><div class="detail-layout"><div class="detail-visual">${productImage(p)}</div><div class="detail-copy"><span class="eyebrow">${esc(p.cat)} · اختيار سوقنا</span><h1 class="page-title">${esc(p.t)}</h1><p class="detail-description">${esc(p.d||'اختيار مميز من مجموعة سوقنا.')}</p><div class="detail-price">${money(p.price)}</div><div class="detail-assurance"><span>✧</span> اختيار يستحقّ مكانه في يومك</div><div class="actions-row"><button class="btn btn-primary detail-add" data-a="add" data-id="${p.id}">أضف إلى السلة <span>↗</span></button><button class="btn" data-a="home">متابعة التسوق</button></div><div class="detail-benefits"><span>◇ دفع عند الاستلام</span><span>◇ شحن مجاني فوق ١٬٠٠٠ ج.م</span></div></div></div></div>`;
 };
 
 const renderCart = () => {
