@@ -519,7 +519,13 @@ document.addEventListener('click', (e) => {
       if (badge) badge.textContent = cartLines().reduce((sum, line) => sum + line.qty, 0);
       saveState();
       clearTimeout(btn._resetTimer);
-      btn._resetTimer = setTimeout(() => btn.classList.remove('is-added'), 1100);
+      clearTimeout(btn._revertTimer);
+      btn.classList.remove('is-reverting');
+      btn._resetTimer = setTimeout(() => {
+        btn.classList.remove('is-added');
+        btn.classList.add('is-reverting');
+        btn._revertTimer = setTimeout(() => btn.classList.remove('is-reverting'), 360);
+      }, 1100);
       return;
     }
   } else if (action === 'sub') {
