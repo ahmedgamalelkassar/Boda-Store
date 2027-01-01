@@ -59,39 +59,10 @@ const normalizeDigits = (s) =>
 const FREE_SHIPPING_MIN = 1000;
 const SHIPPING_FEE = 60;
 
-const seedProducts = [
-  ['🎧', 'سماعة لاسلكية', 'إلكترونيات', 850, 'صوت نقي وبطارية تدوم طويلًا.'],
-  ['📱', 'هاتف ذكي', 'إلكترونيات', 7900, 'شاشة كبيرة وكاميرا مزدوجة.'],
-  ['⌚', 'ساعة ذكية', 'إلكترونيات', 1450, 'تتابع خطواتك وإشعاراتك.'],
-  ['👟', 'حذاء رياضي', 'أزياء', 990, 'خفيف ومريح للمشي اليومي.'],
-  ['👜', 'حقيبة يد', 'أزياء', 620, 'تصميم عملي بجيوب متعددة.'],
-  ['👕', 'تيشيرت قطن', 'أزياء', 220, 'قطن ناعم بمقاسات متعددة.'],
-  ['☕', 'ماكينة قهوة', 'المنزل', 2300, 'قهوتك جاهزة في دقائق.'],
-  ['🍳', 'طقم طهي', 'المنزل', 1750, 'أوانٍ غير لاصقة.'],
-  ['💡', 'مصباح مكتب', 'المنزل', 340, 'إضاءة قابلة للتعديل.'],
-  ['📚', 'مجموعة روايات', 'كتب', 275, 'ثلاث روايات عربية.']
-].map((item, i) => ({
-  id: i + 1,
-  e: item[0],
-  t: item[1],
-  cat: item[2],
-  price: item[3],
-  d: item[4]
-})).map((p) => ({ ...p, image: ({
-  1:'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=85',
-  2:'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=900&q=85',
-  3:'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=900&q=85',
-  4:'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=85',
-  5:'https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=900&q=85',
-  6:'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=900&q=85',
-  7:'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&q=85',
-  8:'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&w=900&q=85',
-  9:'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?auto=format&fit=crop&w=900&q=85',
-  10:'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=900&q=85'
-})[p.id] || '' }));
+const seedProducts = [];
 
 const state = {
-  products: load('p', seedProducts),
+  products: [],
   usingSeed: true,
   cart: load('c', {}),
   orders: load('o', []),
@@ -103,6 +74,10 @@ const state = {
   draftLang: 'ar',
   selectedId: null,
   session: null,
+  customer: null,
+  customerOrders: [],
+  otpEmail: '',
+  otpStage: 'email',
   sellerOrders: [],
   lastOrder: null,
   draft: { title_i18n: {}, desc_i18n: {}, price: '', size: '', file: null, preview: '' }
@@ -249,7 +224,7 @@ const loadProducts = async () => {
       state.usingSeed = false;
     } else {
       /* مفيش ولا منتج حقيقي → نعرض الداتا التجريبية عشان الموقع مش يبقى فاضي */
-      state.products = seedProducts.slice();
+      state.products = [];
       state.usingSeed = true;
     }
     markDb(rows.length ? 'live' : 'empty');
@@ -585,6 +560,8 @@ const renderGrid = () => {
   );
   if (state.sort === 'up') list.sort((a, b) => a.price - b.price);
   if (state.sort === 'down') list.sort((a, b) => b.price - a.price);
+  if (!state.products.length)
+    return `<div class="empty-state"><p class="muted">${esc(T('empty.storeEmpty'))}</p></div>`;
   if (!list.length)
     return `<div class="empty-state"><p class="muted">${esc(T('empty.noProducts'))}</p><button class="btn btn-primary" data-a="reset-filter">${esc(T('empty.showAll'))}</button></div>`;
   return `<div class="grid">${list
@@ -625,12 +602,12 @@ const renderHome = () => {
 
     ${isOwner() ? renderEditor() : ''}
 
-    <div class="section-head" id="collection">
+    <div class="section-head" id="collection" ${state.products.length ? '' : 'hidden'}>
       <h2>${hasQuery ? esc(T('home.results')) : esc(T('home.featured'))}</h2>
       <button class="link-btn" data-a="reset-filter">${esc(T('home.viewAll'))}</button>
     </div>
 
-    <div class="toolbar">
+    <div class="toolbar" ${state.products.length ? '' : 'hidden'}>
       <span class="muted">${esc(T('home.products', { n: visible }))}</span>
       <select id="sort" class="select" aria-label="${esc(T('home.sortAria'))}">
         <option value="">${esc(T('home.sortDefault'))}</option>
@@ -730,7 +707,68 @@ const renderCart = () => {
   `;
 };
 
+const renderAccount = () => {
+  const c = state.customer;
+  if (c && c.email) {
+    return `
+      <h1 class="page-title">${esc(T('account.title'))}</h1>
+      <div class="panel">
+        <div class="row"><span class="muted">${esc(T('account.signedInAs'))}</span><strong dir="ltr">${esc(c.email)}</strong></div>
+        <button class="btn" type="button" data-a="cust-signout">${esc(T('account.signout'))}</button>
+      </div>
+    `;
+  }
+  if (state.otpStage === 'code') {
+    return `
+      <h1 class="page-title">${esc(T('account.title'))}</h1>
+      <div class="panel">
+        <p class="muted">${esc(T('account.codeSent', { email: state.otpEmail }))}</p>
+        <label for="otp-code">${esc(T('account.code'))}</label>
+        <input id="otp-code" class="input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" dir="ltr">
+        <div id="otp-err" class="err-msg" role="alert"></div>
+        <button class="btn btn-primary" type="button" data-a="cust-verify">${esc(T('account.verify'))}</button>
+        <button class="btn" type="button" data-a="cust-back">${esc(T('account.changeEmail'))}</button>
+      </div>
+    `;
+  }
+  return `
+    <h1 class="page-title">${esc(T('account.title'))}</h1>
+    <div class="panel">
+      <p class="muted">${esc(T('account.sub'))}</p>
+      <label for="cust-email">${esc(T('auth.email'))}</label>
+      <input id="cust-email" class="input" type="email" autocomplete="email" placeholder="name@example.com" dir="ltr">
+      <div id="otp-err" class="err-msg" role="alert"></div>
+      <button class="btn btn-primary" type="button" data-a="cust-send">${esc(T('account.sendCode'))}</button>
+    </div>
+  `;
+};
+
 const renderOrders = () => {
+  if (state.customer && state.customerOrders.length) {
+    return `
+      <h1 class="page-title">${esc(T('orders.title'))}</h1>
+      ${state.customerOrders
+        .map(
+          (o) => `
+        <div class="panel">
+          <div class="row" style="padding-top:0">
+            <strong>#${esc(String(o.id).slice(0, 6))}</strong>
+            <span class="muted">${esc(I18N.fmtDate(o.created_at))}</span>
+          </div>
+          <div class="row">
+            <div>
+              <div>${esc((o.items || []).map((it) => `${it.t} × ${it.q}`).join('، '))}</div>
+              <div class="muted" style="margin-top:4px">${esc(o.address || '')}</div>
+            </div>
+            <div class="price">${money(o.total)}</div>
+          </div>
+          <span class="status-chip status-${esc(o.status || 'new')}">${esc(statusLabel(o.status))}</span>
+        </div>
+      `
+        )
+        .join('')}
+    `;
+  }
   if (!state.orders.length) {
     return `
       <h1 class="page-title">${esc(T('orders.title'))}</h1>
@@ -787,6 +825,7 @@ const render = () => {
     cart: renderCart,
     orders: renderOrders,
     seller: renderSeller,
+    account: renderAccount,
     invoice: renderInvoice
   };
 
@@ -879,6 +918,104 @@ const doSignIn = async () => {
   }
 };
 
+const readCustomer = () => {
+  try {
+    return JSON.parse(localStorage.getItem('sq_cust') || 'null');
+  } catch (e) {
+    return null;
+  }
+};
+const writeCustomer = (c) => {
+  try {
+    c ? localStorage.setItem('sq_cust', JSON.stringify(c)) : localStorage.removeItem('sq_cust');
+  } catch (e) {}
+};
+
+const sendOtp = async (email) => {
+  const res = await fetch(SB.url + '/auth/v1/otp', {
+    method: 'POST',
+    headers: { apikey: SB.key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, create_user: true })
+  });
+  if (!res.ok) {
+    const t = await res.text();
+    throw new Error(t || 'otp failed');
+  }
+  return true;
+};
+
+const verifyOtp = async (email, token) => {
+  const res = await fetch(SB.url + '/auth/v1/verify', {
+    method: 'POST',
+    headers: { apikey: SB.key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'email', email, token })
+  });
+  if (!res.ok) throw new Error('verify failed');
+  const data = await res.json();
+  if (!data || !data.access_token) throw new Error('no session');
+  return { email: (data.user && data.user.email) || email, access: data.access_token, id: data.user && data.user.id };
+};
+
+const loadCustomerOrders = async () => {
+  if (!state.customer || !state.customer.access) return;
+  try {
+    const rows = await sbCall('/rest/v1/orders?select=*&order=created_at.desc', {
+      headers: { Authorization: 'Bearer ' + state.customer.access }
+    });
+    state.customerOrders = Array.isArray(rows) ? rows : [];
+  } catch (e) {
+    state.customerOrders = [];
+  }
+};
+
+const trCache = (id) => {
+  try {
+    return JSON.parse(localStorage.getItem('sq_tr_' + id) || 'null');
+  } catch (e) {
+    return null;
+  }
+};
+
+const autoTranslateMissing = async () => {
+  if (I18N.lang !== 'en') return;
+  const pending = state.products.filter((p) => !(p.title_i18n && String(p.title_i18n.en || '').trim()));
+  if (!pending.length) return;
+  let changed = false;
+  for (const p of pending.slice(0, 3)) {
+    const cached = trCache(p.id);
+    if (cached && cached.title) {
+      p.title_i18n = Object.assign({}, p.title_i18n, { en: cached.title });
+      if (cached.desc) p.desc_i18n = Object.assign({}, p.desc_i18n, { en: cached.desc });
+      changed = true;
+      continue;
+    }
+    try {
+      const title = await translateText(p.t || '');
+      const desc = (p.d || '').trim() ? await translateText(p.d) : '';
+      if (title) {
+        p.title_i18n = Object.assign({}, p.title_i18n, { en: title });
+        if (desc) p.desc_i18n = Object.assign({}, p.desc_i18n, { en: desc });
+        try {
+          localStorage.setItem('sq_tr_' + p.id, JSON.stringify({ title, desc }));
+        } catch (e) {}
+        changed = true;
+        if (isOwner()) {
+          try {
+            await sbCall('/rest/v1/products?id=eq.' + p.id, {
+              method: 'PATCH',
+              headers: { Authorization: 'Bearer ' + state.session.access, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ title_i18n: p.title_i18n, desc_i18n: p.desc_i18n })
+            });
+          } catch (e) {}
+        }
+      }
+    } catch (e) {
+      break;
+    }
+  }
+  if (changed) render();
+};
+
 const translateText = async (text) => {
   const q = encodeURIComponent(text);
   /* 1) خدمة جوجل العامة (بدون مفتاح) — جودة أعلى */
@@ -931,6 +1068,52 @@ const translateDraftToEnglish = async () => {
       btn.disabled = false;
       btn.textContent = T('editor.translate');
     }
+  }
+};
+
+const sendCustomerCode = async () => {
+  const el = $('#cust-email');
+  const email = (el && el.value || '').trim().toLowerCase();
+  const err = $('#otp-err');
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (err) err.textContent = T('account.errEmail');
+    return;
+  }
+  const btn = document.querySelector('[data-a="cust-send"]');
+  if (btn) btn.disabled = true;
+  try {
+    await sendOtp(email);
+    state.otpEmail = email;
+    state.otpStage = 'code';
+    render();
+    showToast(T('account.codeSentToast'));
+  } catch (e) {
+    if (err) err.textContent = T('account.errSend');
+    if (btn) btn.disabled = false;
+  }
+};
+
+const verifyCustomerCode = async () => {
+  const el = $('#otp-code');
+  const code = (el && el.value || '').replace(/\D/g, '').slice(0, 6);
+  const err = $('#otp-err');
+  if (code.length !== 6) {
+    if (err) err.textContent = T('account.errCode');
+    return;
+  }
+  const btn = document.querySelector('[data-a="cust-verify"]');
+  if (btn) btn.disabled = true;
+  try {
+    const cust = await verifyOtp(state.otpEmail, code);
+    state.customer = cust;
+    writeCustomer(cust);
+    state.otpStage = 'email';
+    await loadCustomerOrders();
+    render();
+    showToast(T('account.welcome'));
+  } catch (e) {
+    if (err) err.textContent = T('account.errVerify');
+    if (btn) btn.disabled = false;
   }
 };
 
@@ -1121,6 +1304,22 @@ document.addEventListener('click', (e) => {
     const file = $('#ed-file');
     if (file) file.click();
     return;
+  } else if (action === 'cust-send') {
+    sendCustomerCode();
+    return;
+  } else if (action === 'cust-verify') {
+    verifyCustomerCode();
+    return;
+  } else if (action === 'cust-back') {
+    state.otpStage = 'email';
+    render();
+    return;
+  } else if (action === 'cust-signout') {
+    state.customer = null;
+    state.customerOrders = [];
+    writeCustomer(null);
+    render();
+    return;
   } else if (action === 'ed-translate') {
     translateDraftToEnglish();
     return;
@@ -1203,11 +1402,32 @@ document.addEventListener('click', (e) => {
   if (counter) counter.textContent = `${esc(T('home.products', { n: visibleCount() }))}`;
 });
 
-$('#theme-toggle').addEventListener('click', () => {
-  state.theme = state.theme === 'dark' ? 'light' : 'dark';
-  saveState();
-  applyTheme();
-});
+const toggleTheme = (ev) => {
+  const apply = () => {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    saveState();
+    applyTheme();
+  };
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!document.startViewTransition || reduce) {
+    apply();
+    return;
+  }
+  const x = ev && ev.clientX != null ? ev.clientX : window.innerWidth - 40;
+  const y = ev && ev.clientY != null ? ev.clientY : 40;
+  const r = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+  const vt = document.startViewTransition(apply);
+  vt.ready
+    .then(() => {
+      document.documentElement.animate(
+        { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)', 'circle(' + r + 'px at ' + x + 'px ' + y + 'px)'] },
+        { duration: 520, easing: 'cubic-bezier(.4,0,.2,1)', pseudoElement: '::view-transition-new(root)' }
+      );
+    })
+    .catch(() => {});
+};
+
+$('#theme-toggle').addEventListener('click', toggleTheme);
 
 document.addEventListener('change', (e) => {
   if (e.target.id === 'sort') {
@@ -1255,6 +1475,33 @@ if (!sbReady()) {
   showStoreWarning(T('config.missing'));
 }
 
+(function pickupCustomerFromUrl() {
+  try {
+    const h = location.hash || '';
+    if (h.indexOf('access_token=') === -1) return;
+    const p = new URLSearchParams(h.slice(1));
+    const access = p.get('access_token');
+    if (!access) return;
+    const cust = { email: '', access };
+    state.customer = cust;
+    writeCustomer(cust);
+    history.replaceState(null, '', location.pathname + location.search);
+    fetch(SB.url + '/auth/v1/user', { headers: { apikey: SB.key, Authorization: 'Bearer ' + access } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((u) => {
+        if (u && u.email) {
+          state.customer.email = u.email;
+          writeCustomer(state.customer);
+          render();
+        }
+      })
+      .catch(() => {});
+  } catch (e) {}
+})();
+
+state.customer = readCustomer();
+if (state.customer && state.customer.email) loadCustomerOrders().then(() => render());
+
 state.session = readSession();
 if (state.session && !isOwner()) {
   state.session = null;
@@ -1262,7 +1509,7 @@ if (state.session && !isOwner()) {
 }
 
 const hashView = location.hash.replace('#', '');
-if (['home', 'cart', 'orders', 'item'].includes(hashView)) {
+if (['home', 'cart', 'orders', 'item', 'account'].includes(hashView)) {
   state.view = hashView;
   if (hashView === 'item') state.selectedId = state.products[0] && state.products[0].id;
 }
@@ -1271,5 +1518,8 @@ render();
 
 loadProducts()
   .then(() => (isOwner() ? loadSellerOrders() : null))
-  .then(() => render())
+  .then(() => {
+    render();
+    autoTranslateMissing();
+  })
   .catch(() => render());
