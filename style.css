@@ -1171,7 +1171,7 @@ html[dir="ltr"] input,
 html[dir="ltr"] select,
 html[dir="ltr"] .brand-name,
 html[dir="ltr"] .page-hero-title {
-  font-family: "Manrope", "Readex Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Manrope", "Readex Pro", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 html[dir="ltr"] .search-input {
@@ -1200,3 +1200,15 @@ html[dir="ltr"] .input {
 .clear-btn[hidden] { display: none; }
 
 .dock-item[hidden] { display: none; }
+
+html[dir="ltr"] .card-title,
+html[dir="ltr"] .detail-copy p,
+html[dir="ltr"] .invoice,
+html[dir="ltr"] .seller-order {
+  line-height: 1.6;
+}
+
+html[dir="ltr"] .card-title {
+  padding-bottom: 3px;
+  overflow: visible;
+}
