@@ -27,7 +27,18 @@ const saveState = () => {
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-const money = (n) => `${Number(n || 0).toLocaleString('ar-EG')} ج.م`;
+const T = (k, vars) => I18N.t(k, vars);
+const money = (n) => I18N.money(n);
+const pTitle = (p) => (p ? I18N.pickText(p.title_i18n, p.t) : '');
+const pDesc = (p) => (p ? I18N.pickText(p.desc_i18n, p.d) : '');
+const cleanI18n = (o) => {
+  const out = {};
+  Object.keys(o || {}).forEach((l) => {
+    const v = String(o[l] || '').trim();
+    if (v) out[l] = v;
+  });
+  return out;
+};
 
 const norm = (s) =>
   String(s ?? '')
@@ -86,9 +97,14 @@ const state = {
   checkoutForm: load('form', { nm: '', ph: '', ad: '' }),
   theme: localStorage.getItem('sq_theme') || 'light',
   view: 'home',
-  cat: 'الكل',
+  cat: 'all',
   sort: '',
-  selectedId: null
+  draftLang: 'ar',
+  selectedId: null,
+  session: null,
+  sellerOrders: [],
+  lastOrder: null,
+  draft: { title_i18n: {}, desc_i18n: {}, price: '', size: '', file: null, preview: '' }
 };
 
 const findProduct = (id) => state.products.find((p) => String(p.id) === String(id));
@@ -107,7 +123,372 @@ const productImage = (p) => {
     10:'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=900&q=85'
   };
   const image = p.image || defaults[p.id];
-  return image ? `<img src="${esc(image)}" alt="${esc(p.t)}" loading="lazy" onerror="this.style.display='none';this.parentElement.classList.add('image-fallback')">` : `<span class="product-emoji" aria-hidden="true">${esc(p.e || '✧')}</span>`;
+  return image ? `<img src="${esc(image)}" alt="${esc(pTitle(p))}" loading="lazy" onerror="this.style.display='none';this.parentElement.classList.add('image-fallback')">` : `<span class="product-emoji" aria-hidden="true">${esc(p.e || '✧')}</span>`;
+};
+
+/* =========================================================
+   2b. Supabase: الإعدادات، الدخول، المنتجات، الأوردرات
+   ========================================================= */
+const CFG = window.SITE_CONFIG || {};
+const SB = {
+  url: String(CFG.SUPABASE_URL || '').replace(/\/$/, ''),
+  key: CFG.SUPABASE_ANON_KEY || '',
+  owner: String(CFG.OWNER_EMAIL || '').trim().toLowerCase(),
+  bucket: CFG.STORAGE_BUCKET || 'product-images',
+  whatsapp: String(CFG.WHATSAPP_NUMBER || '').replace(/[^\d]/g, '')
+};
+
+const sbReady = () => Boolean(SB.url && SB.key);
+const isOwner = () =>
+  Boolean(state.session && state.session.email && SB.owner && state.session.email.toLowerCase() === SB.owner);
+
+const readSession = () => {
+  try {
+    return JSON.parse(localStorage.getItem('sq_sb') || 'null');
+  } catch {
+    return null;
+  }
+};
+const writeSession = (s) => {
+  try {
+    s ? localStorage.setItem('sq_sb', JSON.stringify(s)) : localStorage.removeItem('sq_sb');
+  } catch {
+    /* ignore */
+  }
+};
+
+const sbCall = async (path, opts = {}) => {
+  const res = await fetch(SB.url + path, {
+    ...opts,
+    headers: { apikey: SB.key, 'Content-Type': 'application/json', ...(opts.headers || {}) }
+  });
+  const raw = await res.text();
+  let data = null;
+  try {
+    data = raw ? JSON.parse(raw) : null;
+  } catch {
+    data = raw;
+  }
+  if (!res.ok) {
+    throw new Error((data && (data.message || data.error_description || data.msg || data.error)) || 'HTTP ' + res.status);
+  }
+  return data;
+};
+
+const signIn = async (email, password) => {
+  const data = await sbCall('/auth/v1/token?grant_type=password', {
+    method: 'POST',
+    body: JSON.stringify({ email, password })
+  });
+  const session = {
+    email: (data.user && data.user.email) || email,
+    uid: data.user && data.user.id,
+    access: data.access_token,
+    refresh: data.refresh_token,
+    exp: Date.now() + (data.expires_in || 3600) * 1000
+  };
+  state.session = session;
+  writeSession(session);
+  return session;
+};
+
+const signOut = () => {
+  state.session = null;
+  writeSession(null);
+  state.view = 'home';
+  state.sellerOrders = [];
+  render();
+  showToast(T('auth.signedOut'));
+};
+
+const loadProducts = async () => {
+  if (!sbReady()) return;
+  try {
+    const rows = await sbCall('/rest/v1/products?select=*&order=created_at.desc', {
+      headers: { Authorization: 'Bearer ' + SB.key }
+    });
+    if (Array.isArray(rows) && rows.length) {
+      state.products = rows.map((r) => ({
+        id: r.id,
+        t: r.title,
+        price: Number(r.price) || 0,
+        d: r.description || '',
+        size: r.size || '',
+        image: r.image_url || '',
+        title_i18n: r.title_i18n || {},
+        desc_i18n: r.desc_i18n || {},
+        e: '✧'
+      }));
+    }
+  } catch (err) {
+    /* keep whatever is local */
+  }
+};
+
+const uploadImage = async (file) => {
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const path = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+  const res = await fetch(SB.url + '/storage/v1/object/' + SB.bucket + '/' + path, {
+    method: 'POST',
+    headers: {
+      apikey: SB.key,
+      Authorization: 'Bearer ' + state.session.access,
+      'Content-Type': file.type || 'image/jpeg',
+      'x-upsert': 'true'
+    },
+    body: file
+  });
+  if (!res.ok) throw new Error('فشل رفع الصورة');
+  return SB.url + '/storage/v1/object/public/' + SB.bucket + '/' + path;
+};
+
+const saveProduct = async (draft) => {
+  if (!isOwner()) throw new Error('الدخول مش بحساب صاحب المتجر');
+  let imageUrl = draft.image || '';
+  if (draft.file) imageUrl = await uploadImage(draft.file);
+  await sbCall('/rest/v1/products', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + state.session.access, Prefer: 'return=minimal' },
+    body: JSON.stringify({
+      title: draft.title_i18n.ar || Object.values(draft.title_i18n)[0] || '',
+      price: Number(draft.price),
+      description: draft.desc_i18n.ar || Object.values(draft.desc_i18n)[0] || '',
+      size: draft.size,
+      image_url: imageUrl,
+      title_i18n: cleanI18n(draft.title_i18n),
+      desc_i18n: cleanI18n(draft.desc_i18n)
+    })
+  });
+};
+
+const loadSellerOrders = async () => {
+  const rows = await sbCall('/rest/v1/orders?select=*&order=created_at.desc', {
+    headers: { Authorization: 'Bearer ' + state.session.access }
+  });
+  state.sellerOrders = Array.isArray(rows) ? rows : [];
+};
+
+const placeOrder = async (order) => {
+  try {
+    await sbCall('/rest/v1/orders', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + SB.key, Prefer: 'return=minimal' },
+      body: JSON.stringify(order)
+    });
+    return true;
+  } catch (err) {
+    return false;
+  }
+};
+
+const setOrderStatus = async (id, status) => {
+  await sbCall('/rest/v1/orders?id=eq.' + encodeURIComponent(id), {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer ' + state.session.access, Prefer: 'return=minimal' },
+    body: JSON.stringify({ status })
+  });
+};
+
+/* =========================================================
+   2c. بحث ذكي: مرادفات + تحمّل الأخطاء الإملائية
+   ========================================================= */
+const lev = (a, b) => {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+};
+
+const wordHit = (q, target) => {
+  if (!q) return true;
+  if (target.includes(q)) return true;
+  const limit = q.length >= 6 ? 2 : q.length >= 4 ? 1 : 0;
+  return limit > 0 && lev(q, target) <= limit;
+};
+
+const productMatches = (p, rawQuery) => {
+  const q = norm(String(rawQuery || '').trim());
+  if (!q) return true;
+  const words = q.split(/\s+/).filter(Boolean);
+  const hay = norm(
+    [
+      p.t,
+      p.d,
+      p.size,
+      p.cat,
+      ...Object.values(p.title_i18n || {}),
+      ...Object.values(p.desc_i18n || {})
+    ]
+      .filter(Boolean)
+      .join(' ')
+  );
+  const hayWords = hay.split(/[^0-9a-z\u0400-\u04FF\u0600-\u06FF]+/).filter(Boolean);
+  return words.every((w) => {
+    const variants = I18N.expandQuery(w);
+    return variants.some((v) => hay.includes(v) || hayWords.some((hw) => wordHit(v, hw)));
+  });
+};
+
+/* =========================================================
+   2d. عرض: محرر البائع، صفحة الطلبات، الفاتورة
+   ========================================================= */
+const statusLabel = (s) => T('status.' + (s || 'new'));
+
+const renderEditor = () => {
+  const d = state.draft;
+  const active = state.draftLang || I18N.lang || 'ar';
+  const tabs = I18N.LANGS.map(
+    (l) =>
+      `<button class="ed-lang${l === active ? ' is-active' : ''}" type="button" data-a="ed-lang" data-lang="${l}">${esc(
+        I18N.META[l].name
+      )}</button>`
+  ).join('');
+  const nameVal = (d.title_i18n && d.title_i18n[active]) || '';
+  const descVal = (d.desc_i18n && d.desc_i18n[active]) || '';
+  return `
+    <section class="editor-card" aria-label="${esc(T('editor.title'))}">
+      <div class="editor-head">
+        <span class="eyebrow">${esc(T('editor.add'))}</span>
+        <button class="link-btn" type="button" data-a="signout">${esc(T('editor.signout'))}</button>
+      </div>
+      <div class="editor-body">
+        <button class="editor-visual" type="button" data-a="ed-image" aria-label="${esc(T('editor.pickImage'))}">
+          ${d.preview ? `<img src="${esc(d.preview)}" alt="">` : `<span class="ed-hint">${esc(T('editor.hint'))}</span>`}
+        </button>
+        <input id="ed-file" type="file" accept="image/*" hidden>
+        <div class="editor-fields">
+          <div class="ed-langs" role="tablist">${tabs}</div>
+          <input class="ed-input ed-title" data-field="name" dir="${I18N.META[active].dir}" placeholder="${esc(
+            T('editor.name')
+          )}" value="${esc(nameVal)}" aria-label="${esc(T('editor.name'))}">
+          <input class="ed-input" data-field="price" type="number" inputmode="decimal" min="0" placeholder="${esc(
+            T('editor.price')
+          )}" value="${esc(d.price)}" aria-label="${esc(T('editor.price'))}">
+          <input class="ed-input" data-field="size" placeholder="${esc(T('editor.size'))}" value="${esc(
+            d.size
+          )}" aria-label="${esc(T('editor.size'))}">
+          <input class="ed-input" data-field="desc" dir="${I18N.META[active].dir}" placeholder="${esc(
+            T('editor.desc')
+          )}" value="${esc(descVal)}" aria-label="${esc(T('editor.desc'))}">
+        </div>
+      </div>
+      <div class="editor-actions">
+        <button class="btn btn-primary" type="button" data-a="ed-save">${esc(T('editor.save'))}</button>
+      </div>
+    </section>
+  `;
+};
+
+const renderSeller = () => {
+  if (!isOwner()) return renderHome();
+  const orders = state.sellerOrders || [];
+  if (!orders.length) {
+    return `
+      <h1 class="page-title">${esc(T('seller.title'))}</h1>
+      <div class="empty-state">
+        <p class="muted">${esc(T('seller.none'))}</p>
+        <button class="btn" type="button" data-a="seller-refresh">${esc(T('seller.refresh'))}</button>
+      </div>`;
+  }
+  return `
+    <h1 class="page-title">${esc(T('seller.title'))}</h1>
+    <div class="toolbar"><span class="muted">${esc(T('seller.count', { n: orders.length }))}</span><button class="link-btn" type="button" data-a="seller-refresh">${esc(T('seller.refresh'))}</button></div>
+    ${orders
+      .map((o) => {
+        const items = Array.isArray(o.items) ? o.items : [];
+        const when = o.created_at ? new Date(o.created_at).toLocaleString('ar-EG') : '';
+        return `
+        <article class="panel order-card">
+          <div class="row" style="padding-top:0">
+            <strong>${esc(o.customer_name || '')}</strong>
+            <span class="muted">${esc(when)}</span>
+          </div>
+          <div class="row"><span class="muted">${esc(T('seller.phone'))}</span><span dir="ltr">${esc(o.phone || '')}</span></div>
+          <div class="row"><span class="muted">${esc(T('seller.address'))}</span><span>${esc(o.address || '')}</span></div>
+          <div class="row" style="align-items:flex-start">
+            <span class="muted">${esc(T('seller.items'))}</span>
+            <span style="text-align:left">${items.map((it) => `${esc(it.t)} × ${esc(it.q)}`).join('<br>')}</span>
+          </div>
+          <div class="row"><span class="muted">${esc(T('seller.total'))}</span><strong class="price">${money(o.total)}</strong></div>
+          <div class="status-row">
+            <span class="status-chip status-${esc(o.status || 'new')}">${esc(statusLabel(o.status))}</span>
+            <div class="actions-row" style="margin:0">
+              <button class="btn btn-sm" type="button" data-a="order-status" data-id="${esc(o.id)}" data-status="contacted">${esc(T('seller.markContacted'))}</button>
+              <button class="btn btn-sm" type="button" data-a="order-status" data-id="${esc(o.id)}" data-status="delivered">${esc(T('seller.markDelivered'))}</button>
+            </div>
+          </div>
+        </article>`;
+      })
+      .join('')}
+  `;
+};
+
+const waLink = (order) => {
+  if (!SB.whatsapp || !order) return '';
+  const lines = [
+    T('wa.title'),
+    T('wa.name') + ': ' + (order.nm || ''),
+    T('wa.phone') + ': ' + (order.ph || ''),
+    T('wa.address') + ': ' + (order.ad || ''),
+    T('wa.items') + ': ' + (order.itemsText || ''),
+    T('wa.total') + ': ' + money(order.total)
+  ];
+  return 'https://wa.me/' + SB.whatsapp + '?text=' + encodeURIComponent(lines.join('\n'));
+};
+
+const renderInvoice = () => {
+  const o = state.lastOrder;
+  if (!o) {
+    return `<div class="empty-state"><p class="muted">${esc(T('empty.noInvoice'))}</p><button class="btn btn-primary" data-a="home">${esc(T('empty.backToStore'))}</button></div>`;
+  }
+  return `
+    <div class="invoice-wrap">
+      <div class="invoice" id="invoice">
+        <div class="invoice-head">
+          <div>
+            <h1 class="invoice-title">${esc(T('invoice.title'))}</h1>
+            <p class="muted">${esc(T('invoice.number', { n: o.no }))}</p>
+          </div>
+          <div class="invoice-brand"><span class="brand-mark">B</span><span>Boda Store</span></div>
+        </div>
+        <div class="invoice-meta">
+          <span>${esc(o.date)}</span>
+          <span>${esc(o.nm)} — <span dir="ltr">${esc(o.ph)}</span></span>
+          <span>${esc(o.ad)}</span>
+        </div>
+        <div class="invoice-lines">
+          ${(o.lines || [])
+            .map(
+              (l) => `<div class="invoice-line"><span>${esc(l.t)} × ${esc(l.q)}</span><span>${money(l.total)}</span></div>`
+            )
+            .join('')}
+        </div>
+        <div class="invoice-totals">
+          <div><span class="muted">${esc(T('cart.subtotal'))}</span><span>${money(o.sub)}</span></div>
+          <div><span class="muted">${esc(T('cart.shipping'))}</span><span>${o.ship ? money(o.ship) : esc(T('cart.free'))}</span></div>
+          <div class="invoice-grand"><span>${esc(T('invoice.total'))}</span><strong>${money(o.total)}</strong></div>
+        </div>
+        <p class="invoice-note">${esc(T('invoice.note'))}</p>
+      </div>
+
+      <div class="invoice-actions no-print">
+        <button class="btn btn-primary" type="button" data-a="invoice-print">${esc(T('invoice.print'))}</button>
+        <a class="btn btn-whatsapp" href="${esc(waLink(o))}" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M17.5 14.4c-.3-.2-1.8-.9-2.1-1-.3-.1-.5-.2-.7.1-.2.3-.8 1-.9 1.2-.2.2-.3.2-.6.1-.3-.2-1.2-.5-2.3-1.4-.9-.8-1.4-1.7-1.6-2-.2-.3 0-.5.1-.6l.5-.6c.1-.2.2-.3.3-.5.1-.2 0-.4 0-.5 0-.2-.7-1.6-.9-2.2-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.1 1.1-1.1 2.6s1.1 3 1.3 3.2c.1.2 1.9 3 4.7 4.1 2.3.9 2.8.8 3.3.7.5-.1 1.6-.6 1.8-1.3.2-.6.2-1.2.2-1.3-.1-.2-.3-.2-.6-.4zM12 21.5c-1.7 0-3.3-.4-4.7-1.3l-3.3.9.9-3.2A9.4 9.4 0 0 1 2.6 12C2.6 6.8 6.8 2.6 12 2.6S21.4 6.8 21.4 12 17.2 21.5 12 21.5z"/></svg>
+          ${esc(T('invoice.whatsapp'))}
+        </a>
+        <button class="btn" type="button" data-a="home">${esc(T('invoice.continue'))}</button>
+      </div>
+    </div>
+  `;
 };
 
 const cartLines = () =>
@@ -136,7 +517,7 @@ const showToast = (msg) => {
 const applyTheme = () => {
   document.documentElement.setAttribute('data-theme', state.theme);
   const toggleBtn = $('#theme-toggle');
-  if (toggleBtn) toggleBtn.setAttribute('aria-label', state.theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الليلي');
+  if (toggleBtn) toggleBtn.setAttribute('aria-label', state.theme === 'dark' ? T('theme.light') : T('theme.dark'));
 };
 
 /* =========================================================
@@ -153,7 +534,7 @@ const ICON = {
 };
 
 const catIcon = (c) => {
-  if (c === 'الكل') return ICON.all;
+  if (c === 'all' || !c) return ICON.all;
   if (/إلكترون/.test(c)) return ICON.tech;
   if (/أزياء|ملابس|موضة/.test(c)) return ICON.fashion;
   if (/منزل|أدوات/.test(c)) return ICON.home;
@@ -162,25 +543,25 @@ const catIcon = (c) => {
 };
 
 const renderGrid = () => {
-  const q = norm(($('#q')?.value || '').trim());
+  const q = $('#q')?.value || '';
   let list = state.products.filter(
-    (p) => (state.cat === 'الكل' || p.cat === state.cat) && norm(`${p.t} ${p.d} ${p.cat}`).includes(q)
+    (p) => (state.cat === 'all' || p.cat === state.cat) && productMatches(p, q)
   );
   if (state.sort === 'up') list.sort((a, b) => a.price - b.price);
   if (state.sort === 'down') list.sort((a, b) => b.price - a.price);
   if (!list.length)
-    return `<div class="empty-state"><p class="muted">لا توجد منتجات مطابقة لبحثك.</p><button class="btn btn-primary" data-a="reset-filter">عرض كل المنتجات</button></div>`;
+    return `<div class="empty-state"><p class="muted">${esc(T('empty.noProducts'))}</p><button class="btn btn-primary" data-a="reset-filter">${esc(T('empty.showAll'))}</button></div>`;
   return `<div class="grid">${list
     .map(
       (p) => `<article class="card">
         <div class="product-visual">
-          <button class="card-pic" data-a="open" data-id="${p.id}" aria-label="تفاصيل ${esc(p.t)}">${productImage(p)}</button>
+          <button class="card-pic" data-a="open" data-id="${p.id}" aria-label="${esc(pTitle(p))}">${productImage(p)}</button>
         </div>
         
-        <button class="card-title" data-a="open" data-id="${p.id}">${esc(p.t)}</button>
+        <button class="card-title" data-a="open" data-id="${p.id}">${esc(pTitle(p))}</button>
         <div class="card-footer">
           <div class="price">${money(p.price)}</div>
-          <button class="btn add-btn" data-a="add" data-id="${p.id}" aria-label="أضف ${esc(p.t)} إلى السلة"><span class="add-ico plus" aria-hidden="true">+</span><span class="add-ico check" aria-hidden="true">✓</span></button>
+          <button class="btn add-btn" data-a="add" data-id="${p.id}" aria-label="${esc(pTitle(p))}"><span class="add-ico plus" aria-hidden="true">+</span><span class="add-ico check" aria-hidden="true">✓</span></button>
         </div>
       </article>`
     )
@@ -191,48 +572,50 @@ const renderHome = () => {
   const current = ($('#q')?.value || '').trim();
   const hasQuery = Boolean(current);
   const visible = state.products.filter(
-    (p) => (state.cat === 'الكل' || p.cat === state.cat) && norm(`${p.t} ${p.d} ${p.cat}`).includes(norm(current))
+    (p) => (state.cat === 'all' || p.cat === state.cat) && norm(`${p.t} ${p.d} ${p.cat}`).includes(norm(current))
   ).length;
 
   return `
     <section class="page-head">
-      <h1 class="page-hero-title">${hasQuery ? 'نتائج البحث' : 'سوقنا'}</h1>
-      <p class="page-sub">${hasQuery ? 'كل ما يطابق بحثك في مكان واحد' : 'اختيارات تستحقّها'}</p>
+      <h1 class="page-hero-title">${hasQuery ? esc(T('home.results')) : 'Boda Store'}</h1>
+      <p class="page-sub">${hasQuery ? esc(T('home.resultsSub')) : esc(T('home.tagline'))}</p>
     </section>
 
     <div class="search-pill">
       <span class="search-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10.9" cy="10.9" r="6.6"/><path d="m15.9 15.9 4.3 4.3"/></svg></span>
-      <input id="q" class="search-input" type="search" placeholder="ابحث عن منتجات، ماركات..." aria-label="بحث عن منتج" value="${esc(current)}">
-      <button id="clear-q" class="clear-btn" type="button" aria-label="مسح البحث" ${hasQuery ? '' : 'hidden'}>×</button>
+      <input id="q" class="search-input" type="search" placeholder="${esc(T('home.searchPlaceholder'))}" aria-label="${esc(T('home.searchAria'))}" value="${esc(current)}">
+      <button id="clear-q" class="clear-btn" type="button" aria-label="${esc(T('home.clearSearch'))}" ${hasQuery ? '' : 'hidden'}>×</button>
     </div>
 
+    ${isOwner() ? renderEditor() : ''}
+
     <div class="section-head" id="collection">
-      <h2>${hasQuery ? 'نتائج البحث' : 'منتجات مميزة'}</h2>
-      <button class="link-btn" data-a="reset-filter">عرض الكل</button>
+      <h2>${hasQuery ? esc(T('home.results')) : esc(T('home.featured'))}</h2>
+      <button class="link-btn" data-a="reset-filter">${esc(T('home.viewAll'))}</button>
     </div>
 
     <div class="toolbar">
-      <span class="muted">${visible} منتج</span>
-      <select id="sort" class="select" aria-label="ترتيب المنتجات">
-        <option value="">الترتيب المقترح</option>
-        <option value="up" ${state.sort === 'up' ? 'selected' : ''}>الأقل سعرًا</option>
-        <option value="down" ${state.sort === 'down' ? 'selected' : ''}>الأعلى سعرًا</option>
+      <span class="muted">${esc(T('home.products', { n: visible }))}</span>
+      <select id="sort" class="select" aria-label="${esc(T('home.sortAria'))}">
+        <option value="">${esc(T('home.sortDefault'))}</option>
+        <option value="up" ${state.sort === 'up' ? 'selected' : ''}>${esc(T('home.sortUp'))}</option>
+        <option value="down" ${state.sort === 'down' ? 'selected' : ''}>${esc(T('home.sortDown'))}</option>
       </select>
     </div>
 
     <div id="grid-wrap">${renderGrid()}</div>
 
     <section class="promise-strip">
-      <div><span class="promise-icon">✧</span><b>اختيارات منتقاة</b><small>منتجات تستحق اهتمامك</small></div>
-      <div><span class="promise-icon">◇</span><b>تجربة سهلة</b><small>تسوّق ببساطة وراحة</small></div>
-      <div><span class="promise-icon">↗</span><b>توصيل موثوق</b><small>حتى باب منزلك</small></div>
+      <div><span class="promise-icon">✧</span><b>${esc(T('home.p1t'))}</b><small>${esc(T('home.p1s'))}</small></div>
+      <div><span class="promise-icon">◇</span><b>${esc(T('home.p2t'))}</b><small>${esc(T('home.p2s'))}</small></div>
+      <div><span class="promise-icon">↗</span><b>${esc(T('home.p3t'))}</b><small>${esc(T('home.p3s'))}</small></div>
     </section>
   `;
 };
 
 const renderItem = () => {
- const p=findProduct(state.selectedId); if(!p) return `<div class="empty-state"><p class="muted">المنتج غير موجود.</p><button class="btn btn-primary" data-a="home">العودة للمتجر</button></div>`;
- return `<div class="breadcrumb"><button data-a="home">الرئيسية</button><span>/</span><b>${esc(p.t)}</b></div><div class="panel detail-panel"><div class="detail-layout"><div class="detail-visual">${productImage(p)}</div><div class="detail-copy"><span class="eyebrow">${esc(p.cat)} · اختيار سوقنا</span><h1 class="page-title">${esc(p.t)}</h1><p class="detail-description">${esc(p.d||'اختيار مميز من مجموعة سوقنا.')}</p><div class="detail-price">${money(p.price)}</div><div class="detail-assurance"><span>✧</span> اختيار يستحقّ مكانه في يومك</div><div class="actions-row"><button class="btn btn-primary detail-add" data-a="add" data-id="${p.id}">أضف إلى السلة <span>↗</span></button><button class="btn" data-a="home">متابعة التسوق</button></div><div class="detail-benefits"><span>◇ دفع عند الاستلام</span><span>◇ شحن مجاني فوق ١٬٠٠٠ ج.م</span></div></div></div></div>`;
+ const p=findProduct(state.selectedId); if(!p) return `<div class="empty-state"><p class="muted">${esc(T('empty.productGone'))}</p><button class="btn btn-primary" data-a="home">${esc(T('empty.backToStore'))}</button></div>`;
+ return `<div class="breadcrumb"><button data-a="home">${esc(T('detail.home'))}</button><span>/</span><b>${esc(pTitle(p))}</b></div><div class="panel detail-panel"><div class="detail-layout"><div class="detail-visual">${productImage(p)}</div><div class="detail-copy"><span class="eyebrow">${esc(T('detail.eyebrow'))}</span><h1 class="page-title">${esc(pTitle(p))}</h1><p class="detail-description">${esc(pDesc(p) || T('detail.defaultDesc'))}</p><div class="detail-price">${money(p.price)}</div><div class="detail-assurance"><span>✧</span> ${esc(T('detail.assurance'))}</div><div class="actions-row"><button class="btn btn-primary detail-add" data-a="add" data-id="${p.id}">${esc(T('detail.add'))} <span>↗</span></button><button class="btn" data-a="home">${esc(T('invoice.continue'))}</button></div><div class="detail-benefits"><span>◇ ${esc(T('detail.cod'))}</span><span>◇ ${esc(T('detail.freeShip'))}</span></div></div></div></div>`;
 };
 
 const renderCart = () => {
@@ -240,9 +623,9 @@ const renderCart = () => {
   if (!items.length) {
     return `
       <div class="empty-state">
-        <h2 class="section-title" style="margin:0">سلتك فارغة حاليًا</h2>
-        <p class="muted">تصفح المنتجات وأضف ما يعجبك إلى السلة.</p>
-        <button class="btn btn-primary" data-a="home">تصفح المنتجات</button>
+        <h2 class="section-title" style="margin:0">${esc(T('empty.cartEmpty'))}</h2>
+        <p class="muted">${esc(T('empty.cartEmptySub'))}</p>
+        <button class="btn btn-primary" data-a="home">${esc(T('empty.browse'))}</button>
       </div>
     `;
   }
@@ -252,20 +635,20 @@ const renderCart = () => {
   const total = sub + ship;
 
   return `
-    <h1 class="page-title">سلة التسوق</h1>
+    <h1 class="page-title">${esc(T('cart.title'))}</h1>
     <div class="panel">
       ${items
         .map(
           ({ p, qty }) => `
         <div class="row">
           <div>
-            <strong>${esc(p.e)} ${esc(p.t)}</strong>
-            <div class="muted">${money(p.price)} للقطعة</div>
+            <strong>${esc(p.e)} ${esc(pTitle(p))}</strong>
+            <div class="muted">${esc(T('cart.perPiece', { price: money(p.price) }))}</div>
           </div>
           <div class="qty-control">
-            <button class="btn" data-a="sub" data-id="${p.id}" aria-label="إنقاص الكمية">−</button>
+            <button class="btn" data-a="sub" data-id="${p.id}" aria-label="${esc(T('cart.decrease'))}">−</button>
             <span>${qty}</span>
-            <button class="btn" data-a="add" data-id="${p.id}" aria-label="زيادة الكمية">+</button>
+            <button class="btn" data-a="add" data-id="${p.id}" aria-label="${esc(T('cart.increase'))}">+</button>
           </div>
           <div class="price">${money(p.price * qty)}</div>
         </div>
@@ -273,38 +656,38 @@ const renderCart = () => {
         )
         .join('')}
       <div class="row">
-        <span class="muted">المجموع الفرعي</span>
+        <span class="muted">${esc(T('cart.subtotal'))}</span>
         <span>${money(sub)}</span>
       </div>
       <div class="row">
-        <span class="muted">الشحن</span>
-        <span>${ship ? money(ship) : 'مجاني'}</span>
+        <span class="muted">${esc(T('cart.shipping'))}</span>
+        <span>${ship ? money(ship) : esc(T('cart.free'))}</span>
       </div>
       <div class="row">
-        <strong>الإجمالي النهائي</strong>
+        <strong>${esc(T('cart.total'))}</strong>
         <strong class="price">${money(total)}</strong>
       </div>
     </div>
 
     <div class="panel">
-      <h2 class="section-title">بيانات التوصيل</h2>
+      <h2 class="section-title">${esc(T('cart.checkoutTitle'))}</h2>
       <div class="form-grid">
         <div class="field">
-          <label for="nm">الاسم بالكامل</label>
-          <input id="nm" class="input" value="${esc(state.checkoutForm.nm)}" placeholder="مثال: أحمد جمال">
+          <label for="nm">${esc(T('cart.name'))}</label>
+          <input id="nm" class="input" value="${esc(state.checkoutForm.nm)}" placeholder="${esc(T('cart.namePh'))}">
         </div>
         <div class="field">
-          <label for="ph">رقم الموبايل (مصري)</label>
+          <label for="ph">${esc(T('cart.phone'))}</label>
           <input id="ph" class="input" value="${esc(state.checkoutForm.ph)}" placeholder="01xxxxxxxxx" inputmode="tel">
         </div>
         <div class="field">
-          <label for="ad">العنوان بالتفصيل</label>
-          <input id="ad" class="input" value="${esc(state.checkoutForm.ad)}" placeholder="المدينة، الشارع، رقم العمارة">
+          <label for="ad">${esc(T('cart.address'))}</label>
+          <input id="ad" class="input" value="${esc(state.checkoutForm.ad)}" placeholder="${esc(T('cart.addressPh'))}">
         </div>
-        <div class="muted">طريقة الدفع: الدفع عند الاستلام</div>
+        <div class="muted">${esc(T('cart.payment'))}</div>
         <div id="form-err" class="err-msg" role="alert"></div>
         <div>
-          <button class="btn btn-primary" data-a="order">تأكيد الطلب</button>
+          <button class="btn btn-primary" data-a="order">${esc(T('cart.confirm'))}</button>
         </div>
       </div>
     </div>
@@ -314,27 +697,27 @@ const renderCart = () => {
 const renderOrders = () => {
   if (!state.orders.length) {
     return `
-      <h1 class="page-title">طلباتي</h1>
+      <h1 class="page-title">${esc(T('orders.title'))}</h1>
       <div class="empty-state">
-        <p class="muted">لا توجد طلبات مسجلة بعد.</p>
-        <button class="btn btn-primary" data-a="home">ابدأ التسوق</button>
+        <p class="muted">${esc(T('empty.noOrders'))}</p>
+        <button class="btn btn-primary" data-a="home">${esc(T('empty.startShopping'))}</button>
       </div>
     `;
   }
   return `
-    <h1 class="page-title">طلباتي</h1>
+    <h1 class="page-title">${esc(T('orders.title'))}</h1>
     ${state.orders
       .map(
         (o) => `
       <div class="panel">
         <div class="row" style="padding-top:0">
-          <strong>طلب رقم #${o.no}</strong>
+          <strong>${esc(T('orders.orderNo', { n: o.no }))}</strong>
           <span class="muted">${esc(o.date)}</span>
         </div>
         <div class="row">
           <div>
             <div>${esc(o.items)}</div>
-            <div class="muted" style="margin-top:4px">التوصيل إلى: ${esc(o.nm)} — ${esc(o.ad)}</div>
+            <div class="muted" style="margin-top:4px">${esc(T('orders.deliverTo', { name: o.nm, addr: o.ad }))}</div>
           </div>
           <div class="price">${money(o.total)}</div>
         </div>
@@ -346,14 +729,14 @@ const renderOrders = () => {
 };
 
 const visibleCount = () => {
-  const q = norm(($('#q')?.value || '').trim());
-  return state.products.filter(
-    (p) => (state.cat === 'الكل' || p.cat === state.cat) && norm(`${p.t} ${p.d} ${p.cat}`).includes(q)
-  ).length;
+  const q = $('#q')?.value || '';
+  return state.products.filter((p) => (state.cat === 'all' || p.cat === state.cat) && productMatches(p, q)).length;
 };
 
 const syncDock = () => {
   const active = state.view === 'item' ? 'home' : state.view;
+  const sellerTab = document.querySelector('.dock-item[data-nav="seller"]');
+  if (sellerTab) sellerTab.hidden = !isOwner();
   document.querySelectorAll('.dock-item').forEach((b) => {
     b.classList.toggle('is-active', b.dataset.nav === active);
   });
@@ -361,11 +744,14 @@ const syncDock = () => {
 
 const render = () => {
   applyTheme();
+  if (state.view === 'seller' && !isOwner()) state.view = 'home';
   const views = {
     home: renderHome,
     item: renderItem,
     cart: renderCart,
-    orders: renderOrders
+    orders: renderOrders,
+    seller: renderSeller,
+    invoice: renderInvoice
   };
 
   const prev = $('#q');
@@ -396,7 +782,178 @@ const render = () => {
   const clear = $('#clear-q');
   if (clear) clear.hidden = !(($('#q')?.value || '').trim());
   syncDock();
+  const sellerNav = document.querySelector('[data-nav="seller"]');
+  if (sellerNav) sellerNav.hidden = !isOwner();
 };
+
+const sha256 = async (str) => {
+  if (!window.crypto || !crypto.subtle) return '';
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+};
+
+const openAuth = () => {
+  const modal = $('#auth-modal');
+  if (!modal) return;
+  modal.hidden = false;
+  const email = $('#auth-email');
+  if (email && isOwner()) email.value = state.session.email;
+  setTimeout(() => {
+    const pass = $('#auth-pass');
+    if (pass) pass.focus();
+  }, 60);
+};
+
+const checkAccessCode = async (value) => {
+  const code = String(value || '').trim();
+  if (code.length < 4 || code.length > 24 || !CFG.ACCESS_CODE_SHA256) return;
+  const hash = await sha256(code);
+  if (hash !== CFG.ACCESS_CODE_SHA256) return;
+  const q = $('#q');
+  if (q) q.value = '';
+  const wrap = $('#grid-wrap');
+  if (wrap) wrap.innerHTML = renderGrid();
+  openAuth();
+};
+
+const doSignIn = async () => {
+  const email = ($('#auth-email')?.value || '').trim();
+  const password = $('#auth-pass')?.value || '';
+  const err = $('#auth-err');
+  if (err) err.textContent = '';
+  if (!email || !password) {
+    if (err) err.textContent = T('auth.errEmpty');
+    return;
+  }
+  try {
+    await signIn(email, password);
+    if (!isOwner()) {
+      state.session = null;
+      writeSession(null);
+      if (err) err.textContent = T('auth.errNotOwner');
+      return;
+    }
+    $('#auth-modal').hidden = true;
+    if ($('#auth-pass')) $('#auth-pass').value = '';
+    await loadSellerOrders();
+    render();
+    showToast(T('auth.welcome'));
+  } catch (e) {
+    if (err) err.textContent = T('auth.errWrong');
+  }
+};
+
+const saveDraftProduct = async () => {
+  const d = state.draft;
+  const anyTitle = Object.values(d.title_i18n || {}).some((v) => String(v || '').trim());
+  if (!anyTitle || !(Number(d.price) > 0)) {
+    showToast(T('editor.needFields'));
+    return;
+  }
+  const btn = document.querySelector('[data-a="ed-save"]');
+  if (btn) btn.textContent = T('editor.saving');
+  try {
+    await saveProduct(d);
+    state.draft = { title_i18n: {}, desc_i18n: {}, price: '', size: '', file: null, preview: '' };
+    await loadProducts();
+    render();
+    showToast(T('toast.productSaved'));
+  } catch (e) {
+    showToast(T('toast.productFail'));
+    if (btn) btn.textContent = T('editor.save');
+  }
+};
+
+const refreshSeller = async () => {
+  try {
+    await loadSellerOrders();
+    render();
+  } catch (e) {
+    showToast(T('toast.ordersFail'));
+  }
+};
+
+const changeOrderStatus = async (id, status) => {
+  try {
+    await setOrderStatus(id, status);
+    await loadSellerOrders();
+    render();
+    showToast(T('toast.statusOk'));
+  } catch (e) {
+    showToast(T('toast.statusFail'));
+  }
+};
+
+const submitOrder = async () => {
+  const nm = $('#nm').value.trim();
+  const ph = normalizeDigits($('#ph').value.trim());
+  const ad = $('#ad').value.trim();
+  const errBox = $('#form-err');
+
+  if (!nm || !/^01[0125]\d{8}$/.test(ph) || !ad) {
+    if (errBox) errBox.textContent = T('cart.errInvalid');
+    return;
+  }
+
+  const lines = cartLines().map((l) => ({ t: pTitle(l.p), q: l.qty, price: l.p.price, total: l.p.price * l.qty }));
+  const sub = cartSubtotal();
+  const ship = shippingCost();
+  const order = {
+    no: 1001 + state.orders.length,
+    date: new Date().toLocaleString('ar-EG'),
+    nm,
+    ph,
+    ad,
+    lines,
+    itemsText: lines.map((l) => `${l.t} × ${l.q}`).join('، '),
+    sub,
+    ship,
+    total: sub + ship
+  };
+
+  state.orders.unshift({ no: order.no, date: order.date, items: order.itemsText, total: order.total, nm, ad });
+  state.lastOrder = order;
+  state.cart = {};
+  state.checkoutForm = { nm: '', ph: '', ad: '' };
+  state.view = 'invoice';
+  saveState();
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+
+  const saved = await placeOrder({
+    customer_name: nm,
+    phone: ph,
+    address: ad,
+    items: lines,
+    total: order.total
+  });
+  showToast(saved ? T('toast.orderOk') : T('toast.orderLocal'));
+};
+
+document.addEventListener('input', (e) => {
+  const field = e.target.dataset ? e.target.dataset.field : null;
+  if (!field) return;
+  const active = state.draftLang || 'ar';
+  if (field === 'name') {
+    state.draft.title_i18n = state.draft.title_i18n || {};
+    state.draft.title_i18n[active] = e.target.value;
+  } else if (field === 'desc') {
+    state.draft.desc_i18n = state.draft.desc_i18n || {};
+    state.draft.desc_i18n[active] = e.target.value;
+  } else {
+    state.draft[field] = e.target.value;
+  }
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'ed-file') return;
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  state.draft.file = file;
+  state.draft.preview = URL.createObjectURL(file);
+  const visual = document.querySelector('.editor-visual');
+  if (visual) visual.innerHTML = `<img src="${state.draft.preview}" alt="">`;
+});
 
 document.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-a]');
@@ -414,7 +971,7 @@ document.addEventListener('click', (e) => {
   } else if (action === 'cat') {
     state.cat = id;
   } else if (action === 'reset-filter') {
-    state.cat = 'الكل';
+    state.cat = 'all';
     $('#q').value = '';
   } else if (action === 'open') {
     state.selectedId = id;
@@ -424,7 +981,7 @@ document.addEventListener('click', (e) => {
     const isCardBtn = btn.classList.contains('add-btn');
     if (isCardBtn && btn.classList.contains('is-added')) return;
     state.cart[id] = (state.cart[id] || 0) + 1;
-    showToast('تمت الإضافة للسلة');
+    showToast(T('toast.added'));
     if (isCardBtn) {
       btn.classList.add('is-added');
       const badge = $('#cart-count');
@@ -445,17 +1002,60 @@ document.addEventListener('click', (e) => {
       state.cart[id] -= 1;
       if (state.cart[id] <= 0) delete state.cart[id];
     }
+  } else if (action === 'auth-submit') {
+    doSignIn();
+    return;
+  } else if (action === 'auth-close') {
+    $('#auth-modal').hidden = true;
+    return;
+  } else if (action === 'signout') {
+    signOut();
+    return;
+  } else if (action === 'ed-lang') {
+    const inputs = document.querySelectorAll('.editor-fields .ed-input');
+    inputs.forEach((inp) => {
+      const f = inp.dataset.field;
+      if (f === 'name') {
+        state.draft.title_i18n = state.draft.title_i18n || {};
+        state.draft.title_i18n[state.draftLang || 'ar'] = inp.value;
+      } else if (f === 'desc') {
+        state.draft.desc_i18n = state.draft.desc_i18n || {};
+        state.draft.desc_i18n[state.draftLang || 'ar'] = inp.value;
+      }
+    });
+    state.draftLang = btn.dataset.lang;
+    render();
+    return;
+  } else if (action === 'ed-image') {
+    const file = $('#ed-file');
+    if (file) file.click();
+    return;
+  } else if (action === 'ed-save') {
+    saveDraftProduct();
+    return;
+  } else if (action === 'seller-refresh') {
+    refreshSeller();
+    return;
+  } else if (action === 'order-status') {
+    changeOrderStatus(btn.dataset.id, btn.dataset.status);
+    return;
+  } else if (action === 'invoice-print') {
+    window.print();
+    return;
   } else if (action === 'order') {
+    submitOrder();
+    return;
+  } else if (action === 'order-legacy') {
     const nm = $('#nm').value.trim();
     const ph = normalizeDigits($('#ph').value.trim());
     const ad = $('#ad').value.trim();
 
     if (!nm || !/^01[0125]\d{8}$/.test(ph) || !ad) {
-      $('#form-err').textContent = 'اكتب الاسم والعنوان ورقم موبايل مصري صحيح (11 رقمًا).';
+      $('#form-err').textContent = T('cart.errInvalid');
       return;
     }
 
-    const itemsSummary = cartLines().map((l) => `${l.p.t} × ${l.qty}`).join('، ');
+    const itemsSummary = cartLines().map((l) => `${pTitle(l.p)} × ${l.qty}`).join('، ');
     state.orders.unshift({
       no: 1001 + state.orders.length,
       date: new Date().toLocaleDateString('ar-EG'),
@@ -467,7 +1067,7 @@ document.addEventListener('click', (e) => {
     state.cart = {};
     state.checkoutForm = { nm: '', ph: '', ad: '' };
     state.view = 'orders';
-    showToast('تم تأكيد طلبك بنجاح');
+    showToast(T('toast.orderOk'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -484,13 +1084,14 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('input', (e) => {
   if (e.target.id !== 'q') return;
+  checkAccessCode(e.target.value);
   state.view = 'home';
   const wrap = $('#grid-wrap');
   if (wrap) wrap.innerHTML = renderGrid();
   const clear = $('#clear-q');
   if (clear) clear.hidden = !e.target.value.trim();
   const counter = document.querySelector('.toolbar .muted');
-  if (counter) counter.textContent = `${visibleCount()} منتج`;
+  if (counter) counter.textContent = `${esc(T('home.products', { n: visibleCount() }))}`;
 });
 
 document.addEventListener('click', (e) => {
@@ -505,7 +1106,7 @@ document.addEventListener('click', (e) => {
   const clear = $('#clear-q');
   if (clear) clear.hidden = true;
   const counter = document.querySelector('.toolbar .muted');
-  if (counter) counter.textContent = `${visibleCount()} منتج`;
+  if (counter) counter.textContent = `${esc(T('home.products', { n: visibleCount() }))}`;
 });
 
 $('#theme-toggle').addEventListener('click', () => {
@@ -521,6 +1122,43 @@ document.addEventListener('change', (e) => {
   }
 });
 
+/* ---------- اختيار اللغة ---------- */
+I18N.init();
+const langBtn = $('#lang-btn');
+const langMenu = $('#lang-menu');
+if (langBtn && langMenu) {
+  langBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = langMenu.hidden;
+    langMenu.hidden = !open;
+    langBtn.setAttribute('aria-expanded', String(open));
+  });
+  langMenu.querySelectorAll('[data-lang-opt]').forEach((b) => {
+    b.addEventListener('click', () => {
+      I18N.setLang(b.dataset.lang);
+      langMenu.hidden = true;
+      langBtn.setAttribute('aria-expanded', 'false');
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.lang-wrap')) {
+      langMenu.hidden = true;
+      langBtn.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+window.onLangChange = () => {
+  state.draftLang = I18N.lang;
+  render();
+  applyTheme();
+};
+
+state.session = readSession();
+if (state.session && !isOwner()) {
+  state.session = null;
+  writeSession(null);
+}
+
 const hashView = location.hash.replace('#', '');
 if (['home', 'cart', 'orders', 'item'].includes(hashView)) {
   state.view = hashView;
@@ -528,3 +1166,8 @@ if (['home', 'cart', 'orders', 'item'].includes(hashView)) {
 }
 
 render();
+
+loadProducts()
+  .then(() => (isOwner() ? loadSellerOrders() : null))
+  .then(() => render())
+  .catch(() => render());
