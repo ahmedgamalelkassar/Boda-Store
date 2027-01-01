@@ -92,6 +92,7 @@ const seedProducts = [
 
 const state = {
   products: load('p', seedProducts),
+  usingSeed: true,
   cart: load('c', {}),
   orders: load('o', []),
   checkoutForm: load('form', { nm: '', ph: '', ad: '' }),
@@ -207,7 +208,9 @@ const loadProducts = async () => {
     const rows = await sbCall('/rest/v1/products?select=*&order=created_at.desc', {
       headers: { Authorization: 'Bearer ' + SB.key }
     });
-    if (Array.isArray(rows) && rows.length) {
+    if (!Array.isArray(rows)) return;
+    if (rows.length) {
+      /* فيه منتجات حقيقية → نعرض منتجات الداتابيز بس */
       state.products = rows.map((r) => ({
         id: r.id,
         t: r.title,
@@ -219,6 +222,11 @@ const loadProducts = async () => {
         desc_i18n: r.desc_i18n || {},
         e: '✧'
       }));
+      state.usingSeed = false;
+    } else {
+      /* مفيش ولا منتج حقيقي → نعرض الداتا التجريبية عشان الموقع مش يبقى فاضي */
+      state.products = seedProducts.slice();
+      state.usingSeed = true;
     }
   } catch (err) {
     /* keep whatever is local */
