@@ -880,13 +880,27 @@ const doSignIn = async () => {
 };
 
 const translateText = async (text) => {
-  const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=ar|en';
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('translate http ' + res.status);
-  const data = await res.json();
-  const out = data && data.responseData && data.responseData.translatedText;
-  if (!out || (data.responseStatus && Number(data.responseStatus) !== 200)) throw new Error('translate bad response');
-  return String(out).trim();
+  const q = encodeURIComponent(text);
+  /* 1) خدمة جوجل العامة (بدون مفتاح) — جودة أعلى */
+  try {
+    const res = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=ar&tl=en&dt=t&q=' + q);
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && Array.isArray(data[0])) {
+        const out = data[0].map((s) => (s && s[0]) || '').join('').trim();
+        if (out) return out;
+      }
+    }
+  } catch (e) {
+    /* نجرّب الخدمة التانية */
+  }
+  /* 2) MyMemory كخطة بديلة */
+  const res2 = await fetch('https://api.mymemory.translated.net/get?q=' + q + '&langpair=ar|en');
+  if (!res2.ok) throw new Error('translate http ' + res2.status);
+  const d2 = await res2.json();
+  const out2 = d2 && d2.responseData && d2.responseData.translatedText;
+  if (!out2 || (d2.responseStatus && Number(d2.responseStatus) !== 200)) throw new Error('translate bad response');
+  return String(out2).trim();
 };
 
 const translateDraftToEnglish = async () => {
