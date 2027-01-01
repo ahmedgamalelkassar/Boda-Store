@@ -5,7 +5,7 @@ window.SITE_CONFIG = {
   SUPABASE_URL: 'https://jssvrhnditwdjnyecftj.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_oRdGc5Kk985FzYLKBzIn1A_8sP4wHa5',
   // إيميل صاحب المتجر — هو الوحيد اللي بيشوف المحرر
-  OWNER_EMAIL: 'OWNER_EMAIL_PENDING',
+  OWNER_EMAIL: 'abdallahmahmoud1562007@gmail.com',
   // رقم واتساب صاحب المتجر بصيغة دولية بدون + وبدون مسافات
   WHATSAPP_NUMBER: '201013312847',
   // كود فتح شاشة الدخول (متخزن كـ SHA-256 مش كنص)
