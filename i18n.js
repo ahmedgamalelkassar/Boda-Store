@@ -141,7 +141,9 @@
       'wa.items': 'المنتجات',
       'wa.total': 'الإجمالي',
       'cat.all': 'الكل',
-      'search.hint': 'اكتب كلمة من أي لغة: شمس، sun، солнце، sole'
+      'search.hint': 'اكتب كلمة من أي لغة: شمس، sun، солнце، sole',
+      'config.missing': 'إعدادات المتجر ناقصة (site-config.js) — الاتصال بقاعدة البيانات متوقف مؤقتًا.',
+      'db.error': 'تعذّر الاتصال بقاعدة البيانات — بتراجع منتجات محفوظة على جهازك.'
     },
 
     en: {
@@ -274,7 +276,9 @@
       'wa.items': 'Products',
       'wa.total': 'Total',
       'cat.all': 'All',
-      'search.hint': 'Try a word in any language: sun, شمس, солнце, sole'
+      'search.hint': 'Try a word in any language: sun, شمس, солнце, sole',
+      'config.missing': 'Store settings are missing (site-config.js) — the database connection is off.',
+      'db.error': 'Could not reach the database — showing products saved on your device.'
     },
 
     ru: {
@@ -407,7 +411,9 @@
       'wa.items': 'Товары',
       'wa.total': 'Итого',
       'cat.all': 'Все',
-      'search.hint': 'Попробуйте слово на любом языке: солнце, sun, شمس, sole'
+      'search.hint': 'Попробуйте слово на любом языке: солнце, sun, شمس, sole',
+      'config.missing': 'Настройки магазина отсутствуют (site-config.js) — подключение к базе данных отключено.',
+      'db.error': 'Не удалось связаться с базой данных — показываем товары, сохранённые на устройстве.'
     },
 
     it: {
@@ -540,7 +546,9 @@
       'wa.items': 'Prodotti',
       'wa.total': 'Totale',
       'cat.all': 'Tutti',
-      'search.hint': 'Prova una parola in qualsiasi lingua: sole, sun, شمس, солнце'
+      'search.hint': 'Prova una parola in qualsiasi lingua: sole, sun, شمس, солнце',
+      'config.missing': 'Impostazioni del negozio mancanti (site-config.js) — connessione al database disattivata.',
+      'db.error': 'Impossibile raggiungere il database — mostro i prodotti salvati sul dispositivo.'
     }
   };
 
