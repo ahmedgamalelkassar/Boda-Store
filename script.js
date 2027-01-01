@@ -416,6 +416,7 @@ const renderEditor = () => {
         </div>
       </div>
       <div class="editor-actions">
+        <button class="btn btn-sm ed-translate" type="button" data-a="ed-translate">${esc(T('editor.translate'))}</button>
         <button class="btn btn-primary" type="button" data-a="ed-save">${esc(T('editor.save'))}</button>
       </div>
     </section>
@@ -878,6 +879,47 @@ const doSignIn = async () => {
   }
 };
 
+const translateText = async (text) => {
+  const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=ar|en';
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('translate http ' + res.status);
+  const data = await res.json();
+  const out = data && data.responseData && data.responseData.translatedText;
+  if (!out || (data.responseStatus && Number(data.responseStatus) !== 200)) throw new Error('translate bad response');
+  return String(out).trim();
+};
+
+const translateDraftToEnglish = async () => {
+  const t = (state.draft.title_i18n && state.draft.title_i18n.ar) || '';
+  const d = (state.draft.desc_i18n && state.draft.desc_i18n.ar) || '';
+  if (!t.trim()) {
+    showToast(T('editor.translateEmpty'));
+    return;
+  }
+  const btn = document.querySelector('[data-a="ed-translate"]');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = T('editor.translating');
+  }
+  try {
+    const title = await translateText(t);
+    const desc = d.trim() ? await translateText(d) : '';
+    state.draft.title_i18n = state.draft.title_i18n || {};
+    state.draft.desc_i18n = state.draft.desc_i18n || {};
+    if (title) state.draft.title_i18n.en = title;
+    if (desc) state.draft.desc_i18n.en = desc;
+    state.draftLang = 'en';
+    render();
+    showToast(T('editor.translateDone'));
+  } catch (err) {
+    showToast(T('editor.translateFail'));
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = T('editor.translate');
+    }
+  }
+};
+
 const saveDraftProduct = async () => {
   const d = state.draft;
   const anyTitle = Object.values(d.title_i18n || {}).some((v) => String(v || '').trim());
@@ -1064,6 +1106,9 @@ document.addEventListener('click', (e) => {
   } else if (action === 'ed-image') {
     const file = $('#ed-file');
     if (file) file.click();
+    return;
+  } else if (action === 'ed-translate') {
+    translateDraftToEnglish();
     return;
   } else if (action === 'ed-save') {
     saveDraftProduct();
