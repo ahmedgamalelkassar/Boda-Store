@@ -2,7 +2,7 @@
    Boda Store — الترجمة / i18n (ar, en, ru, it)
    ========================================================= */
 (function () {
-  const LANGS = ['ar', 'en', 'ru', 'it'];
+  const LANGS = ['ar', 'en'];
   const META = {
     ar: { name: 'العربية', short: 'ع', dir: 'rtl', locale: 'ar-EG', flag: 'AR' },
     en: { name: 'English', short: 'EN', dir: 'ltr', locale: 'en-GB', flag: 'EN' },
@@ -115,6 +115,11 @@
       'editor.saving': 'بيتحفظ...',
       'editor.needFields': 'اكتب اسم المنتج وسعر أكبر من صفر',
       'editor.langHint': 'اكتب بيانات المنتج بكل لغة. لو سبت لغة فاضية، الزائر بيشوف العربي.',
+      'editor.translate': 'اقتراح الترجمة الإنجليزية',
+      'editor.translating': 'بيترجم...',
+      'editor.translateDone': 'تم اقتراح الترجمة — راجعها وعدّلها لو حبيت',
+      'editor.translateFail': 'خدمة الترجمة مش متاحة — اكتب الإنجليزي بنفسك',
+      'editor.translateEmpty': 'اكتب الاسم بالعربي الأول',
       'auth.title': 'دخول صاحب المتجر',
       'auth.sub': 'سجّل دخولك بحساب المتجر عشان تقدر تضيف منتجات.',
       'auth.email': 'الإيميل',
@@ -250,6 +255,11 @@
       'editor.saving': 'Saving...',
       'editor.needFields': 'Enter a product name and a price above zero',
       'editor.langHint': 'Fill in the product in each language. If one is left empty, visitors see Arabic.',
+      'editor.translate': 'Suggest English translation',
+      'editor.translating': 'Translating...',
+      'editor.translateDone': 'Suggestion ready — review and edit it',
+      'editor.translateFail': 'Translation service unavailable — type English yourself',
+      'editor.translateEmpty': 'Type the Arabic name first',
       'auth.title': 'Store owner sign-in',
       'auth.sub': 'Sign in with the store account to add products.',
       'auth.email': 'Email',
