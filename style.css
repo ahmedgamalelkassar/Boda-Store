@@ -64,7 +64,7 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   min-height: 100vh;
-  padding-bottom: 118px;
+  padding-bottom: 152px;
   background: var(--bg);
   color: var(--text);
   font-family: "IBM Plex Sans Arabic", "Readex Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -576,30 +576,16 @@ svg { display: block; }
 
 .qty-control span { min-width: 22px; text-align: center; font-weight: 600; }
 
-/* ---------- shipping bar ---------- */
-.shipping-banner {
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  box-shadow: var(--shadow-out-sm);
-  margin-bottom: 16px;
+/* ---------- shipping line ---------- */
+.shipping-line {
+  margin: 2px 4px 16px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: center;
 }
 
-.progress-track {
-  height: 8px;
-  margin-top: 10px;
-  border-radius: var(--pill);
-  background: var(--recess);
-  box-shadow: var(--shadow-in-sm);
-  overflow: hidden;
-}
-
-.progress-fill {
-  height: 100%;
-  border-radius: var(--pill);
-  background: linear-gradient(90deg, var(--mint), var(--mint-2));
-  transition: width .4s ease;
-}
+.shipping-line.is-free { color: var(--mint-deep); font-weight: 600; }
 
 /* ---------- empty state ---------- */
 .empty-state {
@@ -813,7 +799,7 @@ svg { display: block; }
 
 /* ---------- desktop ---------- */
 @media (min-width: 700px) {
-  body { font-size: 15.5px; padding-bottom: 132px; }
+  body { font-size: 15.5px; padding-bottom: 152px; }
   .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
   .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .detail-layout { grid-template-columns: 1.05fr .95fr; align-items: start; gap: 26px; }
