@@ -1230,3 +1230,6 @@ html[dir="ltr"] .card-title {
   background: #3a2320;
   color: #f0b3a8;
 }
+
+.editor-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.ed-translate { font-weight: 600; }
