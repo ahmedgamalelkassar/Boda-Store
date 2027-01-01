@@ -1,0 +1,14 @@
+/* =========================================================
+   Boda Store — إعدادات الموقع (غيّر القيم هنا وبس)
+   ========================================================= */
+window.SITE_CONFIG = {
+  SUPABASE_URL: 'https://jssvrhnditwdjnyecftj.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_oRdGc5Kk985FzYLKBzIn1A_8sP4wHa5',
+  // إيميل صاحب المتجر — هو الوحيد اللي بيشوف المحرر
+  OWNER_EMAIL: 'OWNER_EMAIL_PENDING',
+  // رقم واتساب صاحب المتجر بصيغة دولية بدون + وبدون مسافات
+  WHATSAPP_NUMBER: '201013312847',
+  // كود فتح شاشة الدخول (متخزن كـ SHA-256 مش كنص)
+  ACCESS_CODE_SHA256: 'cf812e5b655443f2c8869a36898d613cad53b093553fcfb6c91ae26f0ec5d3e1',
+  STORAGE_BUCKET: 'product-images'
+};
