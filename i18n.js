@@ -585,13 +585,29 @@
 
   let current = 'ar';
 
+  function fromUrl() {
+    try {
+      const q = new URLSearchParams(location.search).get('lang');
+      return q && LANGS.includes(q) ? q : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function detect() {
+    const urlLang = fromUrl();
+    if (urlLang) {
+      try {
+        localStorage.setItem('bodastore.lang', urlLang);
+      } catch (e) {}
+      return urlLang;
+    }
     try {
       const saved = localStorage.getItem('bodastore.lang');
       if (saved && LANGS.includes(saved)) return saved;
     } catch (e) {}
-    const nav = String((navigator.language || 'ar')).slice(0, 2).toLowerCase();
-    return LANGS.includes(nav) ? nav : 'ar';
+    /* الموقع عربي بالأساس — الزائر يغيّر اللغة بنفسه من السويتشر */
+    return 'ar';
   }
 
   function t(key, vars) {
