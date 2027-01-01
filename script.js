@@ -202,13 +202,37 @@ const signOut = () => {
   showToast(T('auth.signedOut'));
 };
 
+const markDb = (status) => {
+  try {
+    document.documentElement.setAttribute('data-db', status);
+  } catch (e) {}
+};
+
+const showStoreWarning = (msg) => {
+  if (document.getElementById('store-warning')) return;
+  const el = document.createElement('div');
+  el.id = 'store-warning';
+  el.className = 'store-warning';
+  el.setAttribute('role', 'alert');
+  el.textContent = msg;
+  const main = document.getElementById('app');
+  if (main && main.parentNode) main.parentNode.insertBefore(el, main);
+  else document.body.insertBefore(el, document.body.firstChild);
+};
+
 const loadProducts = async () => {
-  if (!sbReady()) return;
+  if (!sbReady()) {
+    markDb('noconfig');
+    return;
+  }
   try {
     const rows = await sbCall('/rest/v1/products?select=*&order=created_at.desc', {
       headers: { Authorization: 'Bearer ' + SB.key }
     });
-    if (!Array.isArray(rows)) return;
+    if (!Array.isArray(rows)) {
+      markDb('badresponse');
+      return;
+    }
     if (rows.length) {
       /* فيه منتجات حقيقية → نعرض منتجات الداتابيز بس */
       state.products = rows.map((r) => ({
@@ -228,8 +252,11 @@ const loadProducts = async () => {
       state.products = seedProducts.slice();
       state.usingSeed = true;
     }
+    markDb(rows.length ? 'live' : 'empty');
   } catch (err) {
-    /* keep whatever is local */
+    markDb('error');
+    console.error('[Boda Store] فشل الاتصال بقاعدة البيانات:', err && err.message ? err.message : err);
+    showStoreWarning(T('db.error'));
   }
 };
 
@@ -1160,6 +1187,14 @@ window.onLangChange = () => {
   render();
   applyTheme();
 };
+
+if (!sbReady()) {
+  console.error(
+    '[Boda Store] site-config.js ناقص أو القيم فاضية — Supabase متوقف والموقع شغال على الداتا التجريبية بس.'
+  );
+  markDb('noconfig');
+  showStoreWarning(T('config.missing'));
+}
 
 state.session = readSession();
 if (state.session && !isOwner()) {
