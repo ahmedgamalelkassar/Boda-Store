@@ -66,7 +66,18 @@ const seedProducts = [
   cat: item[2],
   price: item[3],
   d: item[4]
-}));
+})).map((p) => ({ ...p, image: ({
+  1:'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=85',
+  2:'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=900&q=85',
+  3:'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=900&q=85',
+  4:'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=85',
+  5:'https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=900&q=85',
+  6:'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=900&q=85',
+  7:'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&q=85',
+  8:'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&w=900&q=85',
+  9:'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?auto=format&fit=crop&w=900&q=85',
+  10:'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=900&q=85'
+})[p.id] || '' }));
 
 const state = {
   products: load('p', seedProducts),
@@ -83,6 +94,23 @@ const state = {
 };
 
 const findProduct = (id) => state.products.find((p) => String(p.id) === String(id));
+
+const productImage = (p) => {
+  const defaults = {
+    1:'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=85',
+    2:'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=900&q=85',
+    3:'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=900&q=85',
+    4:'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=85',
+    5:'https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=900&q=85',
+    6:'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=900&q=85',
+    7:'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&q=85',
+    8:'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&w=900&q=85',
+    9:'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?auto=format&fit=crop&w=900&q=85',
+    10:'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=900&q=85'
+  };
+  const image = p.image || defaults[p.id];
+  return image ? `<img src="${esc(image)}" alt="${esc(p.t)}" loading="lazy" onerror="this.style.display='none';this.parentElement.classList.add('image-fallback')">` : `<span class="product-emoji" aria-hidden="true">${esc(p.e || '✧')}</span>`;
+};
 
 const cartLines = () =>
   Object.entries(state.cart)
@@ -138,103 +166,20 @@ const renderShippingBar = () => {
 };
 
 const renderGrid = () => {
-  const q = norm($('#q').value.trim());
-  let list = state.products.filter(
-    (p) =>
-      (state.cat === 'الكل' || p.cat === state.cat) &&
-      norm(`${p.t} ${p.d} ${p.cat}`).includes(q)
-  );
-
-  if (state.sort === 'up') list.sort((a, b) => a.price - b.price);
-  if (state.sort === 'down') list.sort((a, b) => b.price - a.price);
-
-  if (!list.length) {
-    return `
-      <div class="empty-state">
-        <p class="muted">لا توجد منتجات مطابقة لبحثك.</p>
-        <button class="btn" data-a="reset-filter">عرض كل المنتجات</button>
-      </div>
-    `;
-  }
-
-  return `
-    <div class="grid">
-      ${list
-        .map(
-          (p) => `
-        <article class="card">
-          <button class="card-pic" data-a="open" data-id="${p.id}" aria-label="تفاصيل ${esc(p.t)}">
-            ${esc(p.e)}
-          </button>
-          <div class="card-meta">
-            <span>${esc(p.cat)}</span>
-          </div>
-          <div class="card-title">${esc(p.t)}</div>
-          <div class="card-footer">
-            <div class="price">${money(p.price)}</div>
-            <button class="btn btn-primary" data-a="add" data-id="${p.id}">أضف للسلة</button>
-          </div>
-        </article>
-      `
-        )
-        .join('')}
-    </div>
-  `;
+ const q=norm($('#q').value.trim()); let list=state.products.filter(p=>(state.cat==='الكل'||p.cat===state.cat)&&norm(`${p.t} ${p.d} ${p.cat}`).includes(q));
+ if(state.sort==='up') list.sort((a,b)=>a.price-b.price); if(state.sort==='down') list.sort((a,b)=>b.price-a.price);
+ if(!list.length) return `<div class="empty-state"><p class="muted">لا توجد منتجات مطابقة لبحثك.</p><button class="btn btn-primary" data-a="reset-filter">عرض كل المنتجات</button></div>`;
+ return `<div class="grid">${list.map(p=>`<article class="card"><div class="product-visual"><button class="card-pic" data-a="open" data-id="${p.id}" aria-label="تفاصيل ${esc(p.t)}">${productImage(p)}</button><span class="product-tag">اختيار مميّز</span><button class="quick-view" data-a="open" data-id="${p.id}">عرض التفاصيل</button></div><div class="card-meta"><span>${esc(p.cat)}</span><span class="tiny-dot">●</span></div><button class="card-title title-button" data-a="open" data-id="${p.id}">${esc(p.t)}</button><div class="card-footer"><div class="price">${money(p.price)}</div><button class="btn btn-primary add-btn" data-a="add" data-id="${p.id}">أضف للسلة <span>↗</span></button></div></article>`).join('')}</div>`;
 };
 
 const renderHome = () => {
-  const cats = ['الكل', ...new Set(state.products.map((p) => p.cat))];
-  return `
-    ${renderShippingBar()}
-    <div class="toolbar">
-      <div class="cats">
-        ${cats
-          .map(
-            (c) => `
-          <button class="cat-btn ${c === state.cat ? 'active' : ''}" data-a="cat" data-id="${esc(c)}">
-            ${esc(c)}
-          </button>
-        `
-          )
-          .join('')}
-      </div>
-      <select id="sort" class="select" aria-label="ترتيب المنتجات">
-        <option value="">الترتيب المقترح</option>
-        <option value="up" ${state.sort === 'up' ? 'selected' : ''}>الأقل سعرًا</option>
-        <option value="down" ${state.sort === 'down' ? 'selected' : ''}>الأعلى سعرًا</option>
-      </select>
-    </div>
-    ${renderGrid()}
-  `;
+ const cats=['الكل',...new Set(state.products.map(p=>p.cat))], hasQuery=Boolean($('#q').value.trim());
+ return `${!hasQuery?`<section class="hero"><div class="hero-copy"><span class="eyebrow"><i></i> تجربة تسوّق مختلفة</span><h1>اختيارات بعناية،<br><em>وتفاصيل تصنع الفرق.</em></h1><p>اكتشف مجموعة منتقاة من المنتجات التي تجمع بين الجودة، الذوق، والقيمة.</p><a class="hero-cta" href="#collection" data-a="collection">اكتشف المجموعة <span>←</span></a><div class="hero-note"><span class="note-line"></span> اختيارات سوقنا لهذا الموسم</div></div><div class="hero-art" role="img" aria-label="تشكيلة مختارة من المنتجات"><div class="hero-image"></div><div class="hero-stamp"><span>CURATED</span><b>سوقنا</b><small>EST. 2025</small></div><div class="hero-caption">THE ART OF CHOOSING</div></div></section><section class="promise-strip"><div><span class="promise-icon">✧</span><b>اختيارات منتقاة</b><small>منتجات تستحق اهتمامك</small></div><div><span class="promise-icon">◇</span><b>تجربة سهلة</b><small>تسوّق ببساطة وراحة</small></div><div><span class="promise-icon">↗</span><b>توصيل موثوق</b><small>حتى باب منزلك</small></div></section>`:''}${renderShippingBar()}<section id="collection" class="collection-section"><div class="section-heading"><div><span class="eyebrow">THE COLLECTION</span><h2 class="section-title">${hasQuery?'نتائج البحث':'اكتشف مجموعتنا'}</h2><p class="muted">قطع مختارة لتناسب يومك وتفاصيلك.</p></div><span class="collection-count">${state.products.length.toString().padStart(2,'0')} منتج</span></div><div class="toolbar"><div class="cats">${cats.map(c=>`<button class="cat-btn ${c===state.cat?'active':''}" data-a="cat" data-id="${esc(c)}">${esc(c)}</button>`).join('')}</div><select id="sort" class="select" aria-label="ترتيب المنتجات"><option value="">الترتيب المقترح</option><option value="up" ${state.sort==='up'?'selected':''}>الأقل سعرًا</option><option value="down" ${state.sort==='down'?'selected':''}>الأعلى سعرًا</option></select></div>${renderGrid()}</section><section class="closing-banner"><span class="eyebrow">A BETTER WAY TO SHOP</span><h2>الجودة تبدأ من <em>الاختيار.</em></h2><p>خذ وقتك، اكتشف ما تحب، ودع التفاصيل تتحدث.</p></section>`;
 };
 
 const renderItem = () => {
-  const p = findProduct(state.selectedId);
-  if (!p) {
-    return `
-      <div class="empty-state">
-        <p class="muted">المنتج غير موجود.</p>
-        <button class="btn btn-primary" data-a="home">العودة للمتجر</button>
-      </div>
-    `;
-  }
-  return `
-    <div class="panel">
-      <div class="detail-layout">
-        <div class="card-pic detail-pic">${esc(p.e)}</div>
-        <div style="display:flex;flex-direction:column;gap:16px">
-          <div class="muted">${esc(p.cat)}</div>
-          <h1 class="page-title" style="margin:0">${esc(p.t)}</h1>
-          <p class="muted">${esc(p.d || 'لا يوجد وصف مضاف لهذا المنتج.')}</p>
-          <div class="price" style="font-size:1.5rem">${money(p.price)}</div>
-          <div class="actions-row">
-            <button class="btn btn-primary" data-a="add" data-id="${p.id}">أضف للسلة</button>
-            <button class="btn" data-a="home">رجوع للمتجر</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
+ const p=findProduct(state.selectedId); if(!p) return `<div class="empty-state"><p class="muted">المنتج غير موجود.</p><button class="btn btn-primary" data-a="home">العودة للمتجر</button></div>`;
+ return `<div class="breadcrumb"><button data-a="home">الرئيسية</button><span>/</span><span>${esc(p.cat)}</span><span>/</span><b>${esc(p.t)}</b></div><div class="panel detail-panel"><div class="detail-layout"><div class="detail-visual">${productImage(p)}</div><div class="detail-copy"><span class="eyebrow">${esc(p.cat)} · SAWQNA EDIT</span><h1 class="page-title">${esc(p.t)}</h1><p class="detail-description">${esc(p.d||'اختيار مميز من مجموعة سوقنا.')}</p><div class="detail-price">${money(p.price)}</div><div class="detail-assurance"><span>✧</span> اختيار يستحقّ مكانه في يومك</div><div class="actions-row"><button class="btn btn-primary detail-add" data-a="add" data-id="${p.id}">أضف إلى السلة <span>↗</span></button><button class="btn" data-a="home">متابعة التسوق</button></div><div class="detail-benefits"><span>◇ دفع عند الاستلام</span><span>◇ شحن مجاني فوق ١٬٠٠٠ ج.م</span></div></div></div></div>`;
 };
 
 const renderCart = () => {
@@ -351,7 +296,7 @@ const renderOrders = () => {
 const renderAdmin = () => {
   const editing = state.editingId ? findProduct(state.editingId) : null;
   return `
-    <h1 class="page-title">لوحة البائع</h1>
+    <div class="admin-heading"><span class="eyebrow">STORE MANAGEMENT</span><h1 class="page-title">لوحة البائع</h1><p class="muted">إدارة مجموعتك ومنتجاتك من مكان واحد.</p></div>
     <div class="panel">
       <h2 class="section-title">${editing ? 'تعديل المنتج' : 'إضافة منتج جديد'}</h2>
       <div class="form-grid">
@@ -367,10 +312,8 @@ const renderAdmin = () => {
           <label for="p-cat">القسم</label>
           <input id="p-cat" class="input" value="${esc(editing?.cat || '')}" placeholder="إلكترونيات">
         </div>
-        <div class="field">
-          <label for="p-emoji">رمز تعبيري (Emoji)</label>
-          <input id="p-emoji" class="input" value="${esc(editing?.e || '')}" placeholder="📦">
-        </div>
+        <div class="field"><label for="p-image">رابط صورة المنتج</label><input id="p-image" class="input" type="url" value="${esc(editing?.image || '')}" placeholder="https://..."></div>
+        <div class="field"><label for="p-emoji">رمز احتياطي عند عدم وجود صورة</label><input id="p-emoji" class="input" value="${esc(editing?.e || '')}" placeholder="✧"></div>
         <div class="field">
           <label for="p-desc">الوصف</label>
           <input id="p-desc" class="input" value="${esc(editing?.d || '')}" placeholder="وصف مختصر للمنتج">
@@ -438,6 +381,9 @@ document.addEventListener('click', (e) => {
     state.pendingDeleteId = null;
     if (action !== 'admin') state.editingId = null;
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else if (action === 'collection') {
+    $('#collection')?.scrollIntoView({ behavior: 'smooth' });
+    return;
   } else if (action === 'cat') {
     state.cat = id;
   } else if (action === 'reset-filter') {
@@ -475,7 +421,8 @@ document.addEventListener('click', (e) => {
     const t = $('#p-title').value.trim();
     const price = Number($('#p-price').value);
     const cat = $('#p-cat').value.trim() || 'متنوع';
-    const eEmoji = $('#p-emoji').value.trim() || '📦';
+    const eEmoji = $('#p-emoji').value.trim() || '✧';
+    const image = $('#p-image').value.trim();
     const d = $('#p-desc').value.trim();
 
     if (!t || !(price > 0)) {
@@ -486,12 +433,12 @@ document.addEventListener('click', (e) => {
     if (state.editingId) {
       const idx = state.products.findIndex((p) => String(p.id) === String(state.editingId));
       if (idx > -1) {
-        state.products[idx] = { ...state.products[idx], t, price, cat, e: eEmoji, d };
+        state.products[idx] = { ...state.products[idx], t, price, cat, e: eEmoji, image, d };
       }
       state.editingId = null;
       showToast('تم تعديل المنتج');
     } else {
-      state.products.unshift({ id: Date.now(), t, price, cat, e: eEmoji, d });
+      state.products.unshift({ id: Date.now(), t, price, cat, e: eEmoji, image, d });
       showToast('تمت إضافة المنتج');
     }
   } else if (action === 'order') {
