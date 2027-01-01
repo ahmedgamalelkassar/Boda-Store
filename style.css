@@ -1233,3 +1233,20 @@ html[dir="ltr"] .card-title {
 
 .editor-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .ed-translate { font-weight: 600; }
+
+.toolbar[hidden],
+.section-head[hidden] { display: none; }
+
+/* ---------- دائرة تبديل الوضع (View Transitions) ---------- */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+}
