@@ -453,8 +453,35 @@ svg { display: block; }
   transition: transform .18s ease, box-shadow .25s ease;
 }
 
-.add-btn span { display: none; }
-.add-btn::before { content: "+"; }
+.btn.add-btn { position: relative; overflow: hidden; }
+
+.btn.add-btn .add-ico {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  line-height: 1;
+  transition: transform .3s cubic-bezier(.34, 1.56, .64, 1), opacity .2s ease;
+  will-change: transform, opacity;
+}
+
+.btn.add-btn .add-ico.plus { opacity: 1; transform: scale(1) rotate(0deg); }
+.btn.add-btn .add-ico.check { opacity: 0; transform: scale(.35) rotate(-30deg); }
+
+.btn.add-btn.is-added {
+  pointer-events: none;
+  animation: add-pop .5s cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.btn.add-btn.is-added .add-ico.plus { opacity: 0; transform: scale(.35) rotate(45deg); }
+.btn.add-btn.is-added .add-ico.check { opacity: 1; transform: scale(1) rotate(0deg); }
+
+@keyframes add-pop {
+  0%   { transform: scale(1); box-shadow: 0 6px 14px rgba(95, 201, 181, .45), inset 0 -1px 2px rgba(255,255,255,.4); }
+  45%  { transform: scale(1.14); box-shadow: 0 10px 22px rgba(95, 201, 181, .55), 0 0 0 8px rgba(134, 220, 203, .22); }
+  100% { transform: scale(1); box-shadow: 0 6px 14px rgba(95, 201, 181, .45), inset 0 -1px 2px rgba(255,255,255,.4); }
+}
 
 .btn.add-btn:active { transform: scale(.94); box-shadow: var(--shadow-in-sm); }
 
