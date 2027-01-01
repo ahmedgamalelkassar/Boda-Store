@@ -194,7 +194,7 @@ const renderGrid = () => {
         <button class="card-title" data-a="open" data-id="${p.id}">${esc(p.t)}</button>
         <div class="card-footer">
           <div class="price">${money(p.price)}</div>
-          <button class="btn add-btn" data-a="add" data-id="${p.id}" aria-label="أضف ${esc(p.t)} إلى السلة"><span>أضف للسلة</span></button>
+          <button class="btn add-btn" data-a="add" data-id="${p.id}" aria-label="أضف ${esc(p.t)} إلى السلة"><span class="add-ico plus" aria-hidden="true">+</span><span class="add-ico check" aria-hidden="true">✓</span></button>
         </div>
       </article>`
     )
@@ -509,8 +509,19 @@ document.addEventListener('click', (e) => {
     state.view = 'item';
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } else if (action === 'add') {
+    const isCardBtn = btn.classList.contains('add-btn');
+    if (isCardBtn && btn.classList.contains('is-added')) return;
     state.cart[id] = (state.cart[id] || 0) + 1;
     showToast('تمت الإضافة للسلة');
+    if (isCardBtn) {
+      btn.classList.add('is-added');
+      const badge = $('#cart-count');
+      if (badge) badge.textContent = cartLines().reduce((sum, line) => sum + line.qty, 0);
+      saveState();
+      clearTimeout(btn._resetTimer);
+      btn._resetTimer = setTimeout(() => btn.classList.remove('is-added'), 1100);
+      return;
+    }
   } else if (action === 'sub') {
     if (state.cart[id]) {
       state.cart[id] -= 1;
