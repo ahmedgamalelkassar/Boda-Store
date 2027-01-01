@@ -147,22 +147,13 @@ const applyTheme = () => {
 const renderShippingBar = () => {
   const sub = cartSubtotal();
   const remaining = Math.max(0, FREE_SHIPPING_MIN - sub);
-  const pct = Math.min(100, Math.round((sub / FREE_SHIPPING_MIN) * 100));
   const text =
     sub >= FREE_SHIPPING_MIN
-      ? 'تم تفعيل الشحن المجاني لطلبك!'
+      ? 'تم تفعيل الشحن المجاني لطلبك'
       : sub === 0
       ? `الشحن مجاني للطلبات من ${money(FREE_SHIPPING_MIN)}`
       : `أضف منتجات بقيمة ${money(remaining)} للحصول على شحن مجاني`;
-
-  return `
-    <div class="shipping-banner">
-      <div class="muted">${text}</div>
-      <div class="progress-track">
-        <div class="progress-fill" style="width:${pct}%"></div>
-      </div>
-    </div>
-  `;
+  return `<p class="shipping-line${sub >= FREE_SHIPPING_MIN ? ' is-free' : ''}">${text}</p>`;
 };
 
 /* ---------- category icons ---------- */
