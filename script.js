@@ -123,6 +123,7 @@ const state = {
   shipRates: null,
   popId: null,
   sellerOrders: [],
+  sellerErr: '',
   sellerTab: 'orders',
   selectedOrderId: null,
   lastOrder: null,
@@ -200,10 +201,20 @@ const writeSession = (s) => {
 };
 
 const sbCall = async (path, opts = {}) => {
-  const res = await fetch(SB.url + path, {
-    ...opts,
-    headers: { apikey: SB.key, 'Content-Type': 'application/json', ...(opts.headers || {}) }
-  });
+  const doFetch = () =>
+    fetch(SB.url + path, {
+      ...opts,
+      headers: { apikey: SB.key, 'Content-Type': 'application/json', ...(opts.headers || {}) }
+    });
+  let res = await doFetch();
+  /* توكن منتهي؟ بنجدده مرة واحدة ونعيد الطلب بدل ما نفشل */
+  if (res.status === 401) {
+    const fresh = await ensureFreshAuth();
+    if (fresh) {
+      opts = { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + fresh } };
+      res = await doFetch();
+    }
+  }
   const raw = await res.text();
   let data = null;
   try {
@@ -340,10 +351,17 @@ const saveProduct = async (draft) => {
 };
 
 const loadSellerOrders = async () => {
-  const rows = await sbCall('/rest/v1/orders?select=*&order=created_at.desc', {
-    headers: { Authorization: 'Bearer ' + ownerToken() }
-  });
-  state.sellerOrders = Array.isArray(rows) ? rows : [];
+  try {
+    const rows = await sbCall('/rest/v1/orders?select=*&order=created_at.desc', {
+      headers: { Authorization: 'Bearer ' + ownerToken() }
+    });
+    state.sellerOrders = Array.isArray(rows) ? rows : [];
+    state.sellerErr = '';
+  } catch (e) {
+    /* لازم تبان: قايمة فاضية بسبب خطأ مش معناها إن مفيش طلبات */
+    state.sellerErr = (e && e.message) || 'load_failed';
+    throw e;
+  }
 };
 
 const orderRef = () => {
@@ -358,10 +376,12 @@ const orderRef = () => {
 
 /* الطلب بيتحسب على السيرفر: العميل بيبعت المنتج والكمية بس، والسعر والإجمالي بيتحسبوا في الداتابيز */
 const placeOrder = async (payload) => {
+  /* لو الجلسة منتهية ومش قادرة تتجدد، الطلب بيتحفظ كزائر — مش بنضيّع طلب عميل */
+  const token = (await ensureFreshAuth()) || '';
   try {
     const res = await sbCall('/rest/v1/rpc/place_order', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + ((state.customer && state.customer.access) || SB.key) },
+      headers: { Authorization: 'Bearer ' + (token || SB.key) },
       body: JSON.stringify(payload)
     });
     return res && res.public_ref ? res : null;
@@ -506,14 +526,19 @@ const sellerOrderCard = (o) => {
 
 const renderSellerOrders = () => {
   const orders = state.sellerOrders || [];
+  const warn = state.sellerErr
+    ? `<div class="notice notice-warn" role="alert"><p>${esc(T('seller.loadFail'))}</p><button class="btn" type="button" data-a="seller-refresh">${esc(T('seller.refresh'))}</button></div>`
+    : '';
   if (!orders.length) {
     return `
+      ${warn}
       <div class="empty-state">
         <p class="muted">${esc(T('seller.none'))}</p>
         <button class="btn" type="button" data-a="seller-refresh">${esc(T('seller.refresh'))}</button>
       </div>`;
   }
   return `
+    ${warn}
     <div class="toolbar">
       <span class="muted">${esc(T('seller.count', { n: orders.length }))}</span>
       <button class="link-btn" type="button" data-a="seller-refresh">${esc(T('seller.refresh'))}</button>
@@ -970,7 +995,9 @@ const authApi = async (path, body) => {
 const sessionFrom = (data, email) => ({
   email: ((data.user && data.user.email) || email || '').toLowerCase(),
   access: data.access_token || '',
-  id: (data.user && data.user.id) || ''
+  id: (data.user && data.user.id) || '',
+  refresh: data.refresh_token || '',
+  exp: Date.now() + (Number(data.expires_in) || 3600) * 1000
 });
 
 const accErr = (msg) => {
@@ -1417,6 +1444,63 @@ const writeCustomer = (c) => {
   try {
     c ? localStorage.setItem('sq_cust', JSON.stringify(c)) : localStorage.removeItem('sq_cust');
   } catch (e) {}
+};
+
+/* =========================================================
+   تجديد الجلسة
+   توكن سوبابيز بيموت بعد ساعة. من غير التجديد، الطلب بيتفشل
+   بـ JWT expired والمتجر بيفضل فاضي — فبنجدد قبل ما ينتهي.
+   ========================================================= */
+const SESSION_SKEW_MS = 90 * 1000;
+let refreshInFlight = null;
+
+const sessionFresh = (s) => Boolean(s && s.access && s.exp && s.exp - Date.now() > SESSION_SKEW_MS);
+
+const refreshSession = async (s, save) => {
+  if (!s || !s.refresh) return null;
+  try {
+    const data = await authApi('/auth/v1/token?grant_type=refresh_token', { refresh_token: s.refresh });
+    const next = sessionFrom(data, s.email);
+    if (!next.id) next.id = s.id || '';
+    save(next);
+    return next;
+  } catch (e) {
+    /* التوكن خلص خلاص: بنمسح الجلسة ونكمل كزائر بدل ما كل طلب يفشل */
+    if (e && (e.status === 400 || e.status === 401)) save(null);
+    return null;
+  }
+};
+
+const ensureFreshAuth = async () => {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    if (state.session && !sessionFresh(state.session)) {
+      const next = await refreshSession(state.session, (s) => {
+        state.session = s;
+        writeSession(s);
+      });
+      if (!next) {
+        state.session = null;
+        writeSession(null);
+      }
+    }
+    if (state.customer && !sessionFresh(state.customer)) {
+      const next = await refreshSession(state.customer, (s) => {
+        state.customer = s;
+        writeCustomer(s);
+      });
+      if (!next) {
+        state.customer = null;
+        writeCustomer(null);
+      }
+    }
+    return ownerToken();
+  })();
+  try {
+    return await refreshInFlight;
+  } finally {
+    refreshInFlight = null;
+  }
 };
 
 const loadCustomerOrders = async () => {

@@ -623,6 +623,21 @@ svg { display: block; }
 .shipping-line.is-free { color: var(--mint-deep); font-weight: 600; }
 
 /* ---------- empty state ---------- */
+.notice-warn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--danger);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin: 0 0 14px;
+  color: var(--danger);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.notice-warn p { margin: 0; }
 .empty-state {
   display: grid;
   place-items: center;
