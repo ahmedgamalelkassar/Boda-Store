@@ -310,15 +310,15 @@ const orderRef = () => {
 
 const placeOrder = async (order) => {
   try {
-    const rows = await sbCall('/rest/v1/orders', {
+    await sbCall('/rest/v1/orders', {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + ((state.customer && state.customer.access) || SB.key),
-        Prefer: 'return=representation'
+        Prefer: 'return=minimal'
       },
       body: JSON.stringify(order)
     });
-    return Array.isArray(rows) && rows[0] ? rows[0] : { ok: true };
+    return true;
   } catch (err) {
     console.error('[Boda Store] فشل حفظ الطلب:', err && err.message ? err.message : err);
     return false;
@@ -1549,11 +1549,15 @@ const submitOrder = async () => {
     await new Promise((r) => setTimeout(r, 620));
   }
 
+  const ref = (window.crypto && crypto.randomUUID
+    ? crypto.randomUUID().replace(/-/g, '')
+    : String(Date.now()) + Math.random().toString(16).slice(2)
+  ).slice(0, 12);
   const lines = cartLines().map((l) => ({ t: pTitle(l.p), q: l.qty, price: l.p.price, total: l.p.price * l.qty }));
   const sub = cartSubtotal();
   const ship = shippingCost();
   const order = {
-    no: orderRef(),
+    no: ref,
     date: new Date().toLocaleString('ar-EG'),
     nm,
     ph,
@@ -1580,16 +1584,9 @@ const submitOrder = async () => {
     phone: ph,
     address: ad,
     items: lines,
-    total: order.total
+    total: order.total,
+    public_ref: ref
   });
-
-  if (saved && saved.public_ref) {
-    order.no = saved.public_ref;
-    if (state.lastOrder) state.lastOrder.no = saved.public_ref;
-    if (state.orders[0]) state.orders[0].no = saved.public_ref;
-    saveState();
-    if (state.view === 'invoice') render();
-  }
   showToast(saved ? T('toast.orderOk') : T('toast.orderFail'));
 };
 
