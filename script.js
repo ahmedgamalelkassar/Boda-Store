@@ -1449,7 +1449,7 @@ if (langBtn && langMenu) {
   });
   langMenu.querySelectorAll('[data-lang-opt]').forEach((b) => {
     b.addEventListener('click', () => {
-      I18N.setLang(b.dataset.lang);
+      I18N.setLang(b.dataset.langOpt);
       langMenu.hidden = true;
       langBtn.setAttribute('aria-expanded', 'false');
     });
