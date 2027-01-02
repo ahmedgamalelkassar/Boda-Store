@@ -1757,6 +1757,7 @@ window.onLangChange = () => {
   state.draftLang = I18N.lang;
   render();
   applyTheme();
+  if (typeof autoTranslateMissing === 'function') autoTranslateMissing();
 };
 
 if (!sbReady()) {

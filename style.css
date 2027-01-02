@@ -578,13 +578,7 @@ svg { display: block; }
 
 .select {
   height: 42px;
-  padding: 0 34px 0 14px;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23707c88' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: left 12px center;
-  background-size: 12px 12px;
+  padding: 0 14px;
   border: 0;
   border-radius: var(--pill);
   background: var(--surface);
@@ -1205,8 +1199,7 @@ html[dir="ltr"] .card-title,
 html[dir="ltr"] .section-head h2,
 html[dir="ltr"] .select { background-position: right 12px center; padding: 0 14px 0 34px; }
 
-html[dir="ltr"] .detail-copy,
-html[dir="ltr"] .page-head {
+html[dir="ltr"] .detail-copy {
   text-align: left;
 }
 
@@ -1900,4 +1893,19 @@ html[dir="rtl"] .qty-remove .hold-fill { transform-origin: right center; }
   .qty-remove.is-holding .hold-fill,
   .confetti i { animation: none !important; }
   .btn.is-done::after { display: none; }
+}
+
+/* ---------- قائمة الترتيب: السهم جوه الحبّة ---------- */
+.toolbar .select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0 34px 0 14px;
+  background-image: var(--glass-sheen), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23707c88' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat, no-repeat;
+  background-position: 0 0, left 12px center;
+  background-size: auto, 12px 12px;
+}
+html[dir="ltr"] .toolbar .select {
+  padding: 0 14px 0 34px;
+  background-position: 0 0, right 12px center;
 }
