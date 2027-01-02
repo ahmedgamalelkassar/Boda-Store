@@ -56,7 +56,6 @@ const normalizeDigits = (s) =>
 /* =========================================================
    2. Seed Data & Application State
    ========================================================= */
-const FREE_SHIPPING_MIN = 1000;
 const SHIPPING_FEE = 60;
 
 const seedProducts = [];
@@ -610,11 +609,7 @@ const cartLines = () =>
 const cartSubtotal = () =>
   cartLines().reduce((sum, l) => sum + l.p.price * l.qty, 0);
 
-const shippingCost = () => {
-  const sub = cartSubtotal();
-  if (sub === 0) return 0;
-  return sub >= FREE_SHIPPING_MIN ? 0 : SHIPPING_FEE;
-};
+const shippingCost = () => (cartSubtotal() === 0 ? 0 : SHIPPING_FEE);
 
 let toastTimer = null;
 const showToast = (msg) => {
@@ -726,7 +721,7 @@ const renderHome = () => {
 
 const renderItem = () => {
  const p=findProduct(state.selectedId); if(!p) return `<div class="empty-state"><p class="muted">${esc(T('empty.productGone'))}</p><button class="btn btn-primary" data-a="home">${esc(T('empty.backToStore'))}</button></div>`;
- return `<div class="breadcrumb"><button data-a="home">${esc(T('detail.home'))}</button><span>/</span><b>${esc(pTitle(p))}</b></div><div class="panel detail-panel"><div class="detail-layout"><div class="detail-visual">${productImage(p)}</div><div class="detail-copy"><span class="eyebrow">${esc(T('detail.eyebrow'))}</span><h1 class="page-title">${esc(pTitle(p))}</h1><p class="detail-description">${esc(pDesc(p) || T('detail.defaultDesc'))}</p><div class="detail-price">${money(p.price)}</div>${p.size ? `<div class="detail-sizes"><span class="muted">${esc(T('detail.sizes'))}</span><b>${esc(p.size)}</b></div>` : ''}<div class="detail-assurance"><span>✧</span> ${esc(T('detail.assurance'))}</div><div class="actions-row"><button class="btn btn-primary detail-add" data-a="add" data-id="${p.id}">${esc(T('detail.add'))} <span>↗</span></button><button class="btn" data-a="home">${esc(T('invoice.continue'))}</button></div><div class="detail-benefits"><span>◇ ${esc(T('detail.cod'))}</span><span>◇ ${esc(T('detail.freeShip'))}</span></div></div></div></div>`;
+ return `<div class="breadcrumb"><button data-a="home">${esc(T('detail.home'))}</button><span>/</span><b>${esc(pTitle(p))}</b></div><div class="panel detail-panel"><div class="detail-layout"><div class="detail-visual">${productImage(p)}</div><div class="detail-copy"><span class="eyebrow">${esc(T('detail.eyebrow'))}</span><h1 class="page-title">${esc(pTitle(p))}</h1>${pDesc(p) ? `<p class="detail-description">${esc(pDesc(p))}</p>` : ''}<div class="detail-price">${money(p.price)}</div>${p.size ? `<div class="detail-sizes"><span class="muted">${esc(T('detail.sizes'))}</span><b>${esc(p.size)}</b></div>` : ''}<div class="detail-assurance"><span>✧</span> ${esc(T('detail.assurance'))}</div><div class="actions-row"><button class="btn btn-primary detail-add" data-a="add" data-id="${p.id}">${esc(T('detail.add'))} <span>↗</span></button><button class="btn" data-a="home">${esc(T('invoice.continue'))}</button></div><div class="detail-benefits"><span>◇ ${esc(T('detail.cod'))}</span></div></div></div></div>`;
 };
 
 const renderCart = () => {
