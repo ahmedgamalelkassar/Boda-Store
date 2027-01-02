@@ -1033,7 +1033,8 @@ const renderCart = () => {
         </div>
         <div class="field">
           <label for="ph">${esc(T('cart.phone'))}</label>
-          <input id="ph" class="input" value="${esc(state.checkoutForm.ph)}" placeholder="01xxxxxxxxx" inputmode="tel">
+          <input id="ph" class="input" value="${esc(state.checkoutForm.ph)}" placeholder="01xxxxxxxxx" inputmode="tel" aria-describedby="ph-hint">
+          <p class="field-hint" id="ph-hint">${esc(T('cart.phoneHint'))}</p>
         </div>
         <div class="field">
           <label for="ad">${esc(T('cart.address'))}</label>
@@ -1866,7 +1867,11 @@ const submitOrder = async () => {
   /* فخ للبوتات: الحقل ده مخفي ومفروض يفضل فاضي */
   if (honey) return;
 
-  if (!nm || !/^01[0125]\d{8}$/.test(ph) || !ad || !gvCode) {
+  if (!/^01[0125]\d{8}$/.test(ph)) {
+    if (errBox) errBox.textContent = T('cart.errPhone');
+    return;
+  }
+  if (!nm || !ad || !gvCode) {
     if (errBox) errBox.textContent = T('cart.errInvalid');
     return;
   }

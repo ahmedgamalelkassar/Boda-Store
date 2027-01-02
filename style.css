@@ -623,6 +623,12 @@ svg { display: block; }
 .shipping-line.is-free { color: var(--mint-deep); font-weight: 600; }
 
 /* ---------- empty state ---------- */
+.field-hint {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted, #6b7a76);
+}
 .incoming {
   position: fixed;
   inset: 0;
