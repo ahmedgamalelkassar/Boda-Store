@@ -803,7 +803,7 @@
       el.setAttribute('title', t(el.getAttribute('data-i18n-title')));
     });
     const label = d.querySelector('#lang-current');
-    if (label) label.textContent = meta.short;
+    if (label) label.textContent = meta.name;
     d.querySelectorAll('[data-lang-opt]').forEach((el) => {
       el.classList.toggle('is-active', el.getAttribute('data-lang-opt') === current);
     });
