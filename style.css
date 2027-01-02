@@ -1657,6 +1657,17 @@ html[dir="rtl"] .auth-btn:hover .auth-btn-ico { transform: scaleX(-1) translateX
 
 .otp-box.is-filled { border-color: rgba(134, 220, 203, .75); }
 
+.auth-btn-soft {
+  margin-top: 16px;
+  height: 48px;
+  font-size: 14px;
+  color: var(--text-strong);
+  background-color: var(--glass-tint-2);
+  background-image: var(--glass-sheen);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-inner), 0 12px 22px -18px rgba(56, 68, 80, .5);
+}
+
 .auth-or {
   display: flex;
   align-items: center;
