@@ -76,9 +76,7 @@ const state = {
   session: null,
   customer: null,
   customerOrders: [],
-  otpEmail: '',
-  otpStage: 'email',
-  otpResendAt: 0,
+  authStage: 'signin',
   sellerOrders: [],
   lastOrder: null,
   draft: { title_i18n: {}, desc_i18n: {}, price: '', size: '', file: null, preview: '' }
@@ -123,12 +121,19 @@ const SB = {
 };
 
 const sbReady = () => Boolean(SB.url && SB.key);
+const ownerEmailNow = () => {
+  const raw = (state.session && state.session.email) || (state.customer && state.customer.email) || '';
+  return String(raw).trim().toLowerCase();
+};
 const isOwner = () => {
-  const email = state.session && state.session.email ? String(state.session.email).trim().toLowerCase() : '';
+  const email = ownerEmailNow();
   if (!email) return false;
   if (SB.owners.length) return SB.owners.includes(email);
   return Boolean(SB.owner && email === SB.owner);
 };
+/* صاحب المتجر بيسجّل دخوله بكود الإيميل زي العملاء — التوكن بيجي من جلسة العميل */
+const ownerToken = () =>
+  (state.session && state.session.access) || (state.customer && state.customer.access) || '';
 
 const readSession = () => {
   try {
@@ -254,7 +259,7 @@ const uploadImage = async (file) => {
     method: 'POST',
     headers: {
       apikey: SB.key,
-      Authorization: 'Bearer ' + state.session.access,
+      Authorization: 'Bearer ' + ownerToken(),
       'Content-Type': file.type || 'image/jpeg',
       'x-upsert': 'true'
     },
@@ -270,7 +275,7 @@ const saveProduct = async (draft) => {
   if (draft.file) imageUrl = await uploadImage(draft.file);
   await sbCall('/rest/v1/products', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + state.session.access, Prefer: 'return=minimal' },
+    headers: { Authorization: 'Bearer ' + ownerToken(), Prefer: 'return=minimal' },
     body: JSON.stringify({
       title: draft.title_i18n.ar || Object.values(draft.title_i18n)[0] || '',
       price: Number(draft.price),
@@ -285,7 +290,7 @@ const saveProduct = async (draft) => {
 
 const loadSellerOrders = async () => {
   const rows = await sbCall('/rest/v1/orders?select=*&order=created_at.desc', {
-    headers: { Authorization: 'Bearer ' + state.session.access }
+    headers: { Authorization: 'Bearer ' + ownerToken() }
   });
   state.sellerOrders = Array.isArray(rows) ? rows : [];
 };
@@ -306,7 +311,7 @@ const placeOrder = async (order) => {
 const setOrderStatus = async (id, status) => {
   await sbCall('/rest/v1/orders?id=eq.' + encodeURIComponent(id), {
     method: 'PATCH',
-    headers: { Authorization: 'Bearer ' + state.session.access, Prefer: 'return=minimal' },
+    headers: { Authorization: 'Bearer ' + ownerToken(), Prefer: 'return=minimal' },
     body: JSON.stringify({ status })
   });
 };
@@ -720,11 +725,8 @@ const renderCart = () => {
 };
 
 /* =========================================================
-   صفحة تسجيل الدخول الكاملة
+   الحساب: إنشاء حساب ودخول بالإيميل والباسورد
    ========================================================= */
-let resendTimer = null;
-const resendLeft = () => Math.max(0, Math.ceil(((state.otpResendAt || 0) - Date.now()) / 1000));
-
 const authOrbs = () =>
   '<span class="auth-orb a" aria-hidden="true"></span><span class="auth-orb b" aria-hidden="true"></span><span class="auth-orb c" aria-hidden="true"></span>';
 
@@ -734,56 +736,158 @@ const authBackBtn = (action, label) => `
         <span>${esc(label)}</span>
       </button>`;
 
-const otpBoxes = () => Array.from(document.querySelectorAll('.otp-box'));
-const otpValue = () => otpBoxes().map((b) => b.value || '').join('').replace(/\D/g, '').slice(0, 6);
+const icoMail = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.2" width="18" height="13.6" rx="3.2"/><path d="m3.9 7.4 7.1 5.2a1.8 1.8 0 0 0 2 0l7.1-5.2"/></svg>`;
+const icoLock = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.6" y="10.4" width="14.8" height="10" rx="3"/><path d="M8.4 10.4V7.9a3.6 3.6 0 0 1 7.2 0v2.5"/></svg>`;
+const icoEye = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.6 12S6 5.8 12 5.8 21.4 12 21.4 12 18 18.2 12 18.2 2.6 12 2.6 12z"/><circle cx="12" cy="12" r="3.1"/></svg>`;
 
-const syncOtpUi = () => {
-  const boxes = otpBoxes();
-  const filled = otpValue().length === 6;
-  boxes.forEach((b) => b.classList.toggle('is-filled', Boolean(b.value)));
-  const btn = document.querySelector('[data-a="cust-verify"]');
-  if (btn) btn.disabled = !filled;
+const authApi = async (path, body) => {
+  const res = await fetch(SB.url + path, {
+    method: 'POST',
+    headers: { apikey: SB.key, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  let data = {};
+  try {
+    data = await res.json();
+  } catch (e) {
+    data = {};
+  }
+  if (!res.ok) {
+    const err = new Error(data.msg || data.error_description || data.error || data.message || 'HTTP ' + res.status);
+    err.code = data.error_code || data.error || '';
+    err.status = res.status;
+    throw err;
+  }
+  return data;
 };
 
-const startResendCountdown = () => {
-  clearInterval(resendTimer);
-  const tick = () => {
-    const btn = document.getElementById('otp-resend');
-    if (!btn) {
-      clearInterval(resendTimer);
+const sessionFrom = (data, email) => ({
+  email: ((data.user && data.user.email) || email || '').toLowerCase(),
+  access: data.access_token || '',
+  id: (data.user && data.user.id) || ''
+});
+
+const accErr = (msg) => {
+  const el = $('#acc-err');
+  if (el) el.textContent = msg || '';
+};
+
+const busyBtn = (selector, on) => {
+  const btn = document.querySelector(selector);
+  if (!btn) return;
+  btn.disabled = Boolean(on);
+  btn.classList.toggle('is-busy', Boolean(on));
+};
+
+const afterCustomerAuth = async (cust) => {
+  state.customer = cust;
+  writeCustomer(cust);
+  state.customerOrders = [];
+  try {
+    await loadCustomerOrders();
+  } catch (e) {
+    /* الطلبات هتظهر لما الاتصال يرجع */
+  }
+  if (isOwner()) {
+    try {
+      await loadSellerOrders();
+    } catch (e) {
+      /* قراءة طلبات المتجر مش هتوقف الدخول */
+    }
+  }
+  render();
+};
+
+const doCustomerSignIn = async () => {
+  const email = ($('#acc-email')?.value || '').trim().toLowerCase();
+  const pass = $('#acc-pass')?.value || '';
+  accErr('');
+  if (!email || !pass) return accErr(T('acc.errEmpty'));
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return accErr(T('acc.errEmail'));
+  busyBtn('[data-a="acc-signin"]', true);
+  try {
+    const data = await authApi('/auth/v1/token?grant_type=password', { email, password: pass });
+    await afterCustomerAuth(sessionFrom(data, email));
+    showToast(T('auth.hello'));
+  } catch (e) {
+    busyBtn('[data-a="acc-signin"]', false);
+    accErr(e.code === 'invalid_credentials' || e.status === 400 ? T('acc.errCreds') : T('acc.errNet'));
+  }
+};
+
+const doCustomerSignUp = async () => {
+  const email = ($('#acc-email')?.value || '').trim().toLowerCase();
+  const pass = $('#acc-pass')?.value || '';
+  const pass2 = $('#acc-pass2')?.value || '';
+  accErr('');
+  if (!email || !pass) return accErr(T('acc.errEmpty'));
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return accErr(T('acc.errEmail'));
+  if (pass.length < 6) return accErr(T('acc.errPass'));
+  if (pass !== pass2) return accErr(T('acc.errMatch'));
+  busyBtn('[data-a="acc-signup"]', true);
+  try {
+    const data = await authApi('/auth/v1/signup', { email, password: pass });
+    if (data.access_token) {
+      await afterCustomerAuth(sessionFrom(data, email));
+      showToast(T('acc.welcome'));
       return;
     }
-    const left = resendLeft();
-    btn.disabled = left > 0;
-    btn.textContent = left > 0 ? T('auth.resendIn', { s: left }) : T('auth.resend');
-    if (left <= 0) clearInterval(resendTimer);
-  };
-  tick();
-  resendTimer = setInterval(tick, 1000);
+    /* لو تأكيد الإيميل لسه شغال في Supabase */
+    busyBtn('[data-a="acc-signup"]', false);
+    accErr(T('acc.errConfirm'));
+  } catch (e) {
+    busyBtn('[data-a="acc-signup"]', false);
+    const msg = String(e.message || '').toLowerCase();
+    if (e.status === 422 || msg.indexOf('already') !== -1 || msg.indexOf('registered') !== -1) {
+      accErr(T('acc.errExists'));
+    } else {
+      accErr(T('acc.errNet'));
+    }
+  }
 };
 
-const renderAccountEmail = () => `
-  <section class="auth-page" data-stage="email">
+const renderAccountAuth = (stage) => {
+  const isSignup = stage === 'signup';
+  return `
+  <section class="auth-page" data-stage="${stage}">
     ${authOrbs()}
     <div class="auth-card">
       ${authBackBtn('home', T('auth.back'))}
       <div class="auth-head">
         <div class="auth-mark" aria-hidden="true"><span>B</span></div>
-        <h1 class="auth-title">${esc(T('auth.loginTitle'))}</h1>
-        <p class="auth-sub">${esc(T('auth.loginSub'))}</p>
+        <h1 class="auth-title">${esc(isSignup ? T('acc.signupTitle') : T('acc.signinTitle'))}</h1>
+        <p class="auth-sub">${esc(isSignup ? T('acc.signupSub') : T('acc.signinSub'))}</p>
       </div>
-      <form class="auth-form" id="auth-form" novalidate>
-        <label class="auth-label" for="cust-email">${esc(T('auth.emailLabel'))}</label>
+      <form class="auth-form" id="acc-form" data-stage="${stage}" novalidate>
+        <label class="auth-label" for="acc-email">${esc(T('acc.email'))}</label>
         <div class="auth-field">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.2" width="18" height="13.6" rx="3.2"/><path d="m3.9 7.4 7.1 5.2a1.8 1.8 0 0 0 2 0l7.1-5.2"/></svg>
-          <input id="cust-email" class="auth-input" type="email" inputmode="email" autocomplete="email" spellcheck="false" placeholder="you@example.com" dir="ltr" value="${esc(state.otpEmail || '')}">
+          ${icoMail}
+          <input id="acc-email" class="auth-input" type="email" inputmode="email" autocomplete="email" spellcheck="false" placeholder="you@example.com" dir="ltr">
         </div>
-        <div id="otp-err" class="auth-err" role="alert"></div>
-        <button class="auth-btn" type="button" data-a="cust-send">
-          <span class="auth-btn-label">${esc(T('auth.continue'))}</span>
+        <label class="auth-label" for="acc-pass">${esc(T('acc.password'))}</label>
+        <div class="auth-field">
+          ${icoLock}
+          <input id="acc-pass" class="auth-input" type="password" autocomplete="${isSignup ? 'new-password' : 'current-password'}" placeholder="••••••" dir="ltr">
+          <button class="acc-eye" type="button" data-a="acc-eye" aria-label="${esc(T('acc.show'))}" aria-pressed="false">${icoEye}</button>
+        </div>
+        ${
+          isSignup
+            ? `<label class="auth-label" for="acc-pass2">${esc(T('acc.confirm'))}</label>
+        <div class="auth-field">
+          ${icoLock}
+          <input id="acc-pass2" class="auth-input" type="password" autocomplete="new-password" placeholder="••••••" dir="ltr">
+        </div>`
+            : ''
+        }
+        <div id="acc-err" class="auth-err" role="alert"></div>
+        <button class="auth-btn" type="button" data-a="${isSignup ? 'acc-signup' : 'acc-signin'}">
+          <span class="auth-btn-label">${esc(isSignup ? T('acc.signup') : T('acc.signin'))}</span>
           <svg class="auth-btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13"/><path d="m12.4 5.6 6.4 6.4-6.4 6.4"/></svg>
         </button>
       </form>
+      <div class="auth-links">
+        <button class="auth-ghost" type="button" data-a="${isSignup ? 'acc-go-signin' : 'acc-go-signup'}">${esc(isSignup ? T('acc.toSignin') : T('acc.toSignup'))}</button>
+      </div>
       <div class="auth-or"><span>${esc(T('auth.or'))}</span></div>
       <div class="auth-links">
         <button class="auth-ghost" type="button" data-a="orders">${esc(T('auth.myOrders'))}</button>
@@ -794,38 +898,7 @@ const renderAccountEmail = () => `
     </div>
   </section>
 `;
-
-const renderAccountCode = () => `
-  <section class="auth-page" data-stage="code">
-    ${authOrbs()}
-    <div class="auth-card">
-      ${authBackBtn('cust-back', T('auth.changeEmail'))}
-      <div class="auth-head">
-        <div class="auth-mark is-soft" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.2" width="18" height="13.6" rx="3.2"/><path d="m3.9 7.4 7.1 5.2a1.8 1.8 0 0 0 2 0l7.1-5.2"/></svg>
-        </div>
-        <h1 class="auth-title">${esc(T('auth.otpTitle'))}</h1>
-        <p class="auth-sub">${esc(T('auth.otpSub'))}<br><strong class="auth-email-chip" dir="ltr">${esc(state.otpEmail)}</strong></p>
-      </div>
-      <div class="otp-row" id="otp-row" role="group" aria-label="${esc(T('auth.otpLabel'))}">
-        ${[0, 1, 2, 3, 4, 5]
-          .map(
-            (i) =>
-              `<input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="${i === 0 ? 'one-time-code' : 'off'}" aria-label="${esc(T('auth.otpLabel'))} ${i + 1}">`
-          )
-          .join('')}
-      </div>
-      <div id="otp-err" class="auth-err" role="alert"></div>
-      <button class="auth-btn" type="button" data-a="cust-verify" disabled>
-        <span class="auth-btn-label">${esc(T('auth.verifyNow'))}</span>
-      </button>
-      <div class="auth-links">
-        <button class="auth-ghost" type="button" data-a="cust-resend" id="otp-resend" disabled>${esc(T('auth.resendIn', { s: resendLeft() }))}</button>
-      </div>
-      <p class="auth-note">${esc(T('auth.otpNote'))}</p>
-    </div>
-  </section>
-`;
+};
 
 const renderAccountHome = (c) => {
   const orders = state.customerOrders || [];
@@ -867,6 +940,13 @@ const renderAccountHome = (c) => {
         <span class="auth-dot" aria-hidden="true"></span>
         <button class="auth-ghost" type="button" data-a="cust-signout">${esc(T('auth.signout'))}</button>
       </div>
+      ${
+        isOwner()
+          ? `<button class="auth-btn auth-btn-soft" type="button" data-a="seller">
+               <span class="auth-btn-label">${esc(T('auth.ownerPanel'))}</span>
+             </button>`
+          : ''
+      }
     </div>
   </section>
 `;
@@ -875,93 +955,14 @@ const renderAccountHome = (c) => {
 const renderAccount = () => {
   const c = state.customer;
   if (c && c.email) return renderAccountHome(c);
-  if (state.otpStage === 'code') return renderAccountCode();
-  return renderAccountEmail();
+  return renderAccountAuth(state.authStage === 'signup' ? 'signup' : 'signin');
 };
-
-const resendCustomerCode = async () => {
-  if (resendLeft() > 0 || !state.otpEmail) return;
-  const btn = document.getElementById('otp-resend');
-  const err = $('#otp-err');
-  if (btn) btn.disabled = true;
-  try {
-    await sendOtp(state.otpEmail);
-    state.otpResendAt = Date.now() + 30000;
-    startResendCountdown();
-    showToast(T('auth.resendOk'));
-  } catch (e) {
-    if (err) err.textContent = T('account.errSend');
-    if (btn) btn.disabled = false;
-  }
-};
-
-const moveOtpFocus = (box, dir) => {
-  const boxes = otpBoxes();
-  const i = boxes.indexOf(box);
-  const next = boxes[i + dir];
-  if (next) next.focus();
-};
-
-document.addEventListener('input', (e) => {
-  const box = e.target && e.target.closest ? e.target.closest('.otp-box') : null;
-  if (!box) return;
-  const digits = (box.value || '').replace(/\D/g, '');
-  if (digits.length > 1) {
-    const boxes = otpBoxes();
-    const start = boxes.indexOf(box);
-    digits.split('').forEach((d, i) => {
-      const b = boxes[start + i];
-      if (b) b.value = d;
-    });
-    const after = boxes[Math.min(start + digits.length, boxes.length - 1)];
-    if (after) after.focus();
-  } else {
-    box.value = digits;
-    if (digits) moveOtpFocus(box, 1);
-  }
-  syncOtpUi();
-});
-
-document.addEventListener('keydown', (e) => {
-  const box = e.target && e.target.closest ? e.target.closest('.otp-box') : null;
-  if (!box) return;
-  if (e.key === 'Backspace' && !box.value) {
-    e.preventDefault();
-    const prev = otpBoxes()[otpBoxes().indexOf(box) - 1];
-    if (prev) {
-      prev.value = '';
-      prev.focus();
-      syncOtpUi();
-    }
-  } else if (e.key === 'ArrowLeft') {
-    e.preventDefault();
-    moveOtpFocus(box, -1);
-  } else if (e.key === 'ArrowRight') {
-    e.preventDefault();
-    moveOtpFocus(box, 1);
-  }
-});
-
-document.addEventListener('paste', (e) => {
-  const box = e.target && e.target.closest ? e.target.closest('.otp-box') : null;
-  if (!box) return;
-  const text = (e.clipboardData || window.clipboardData).getData('text') || '';
-  const digits = text.replace(/\D/g, '').slice(0, 6);
-  if (!digits) return;
-  e.preventDefault();
-  const boxes = otpBoxes();
-  digits.split('').forEach((d, i) => {
-    if (boxes[i]) boxes[i].value = d;
-  });
-  const last = boxes[Math.min(digits.length, boxes.length - 1)];
-  if (last) last.focus();
-  syncOtpUi();
-});
 
 document.addEventListener('submit', (e) => {
-  if (e.target && e.target.id === 'auth-form') {
+  if (e.target && e.target.id === 'acc-form') {
     e.preventDefault();
-    sendCustomerCode();
+    if (e.target.dataset.stage === 'signup') doCustomerSignUp();
+    else doCustomerSignIn();
   }
 });
 
@@ -1076,18 +1077,6 @@ const render = () => {
   }
 
   document.body.classList.toggle('auth-mode', state.view === 'account');
-  if (state.view === 'account') {
-    if (state.otpStage === 'code' && !(state.customer && state.customer.email)) {
-      startResendCountdown();
-      const firstBox = document.querySelector('.otp-box');
-      if (firstBox) firstBox.focus();
-    } else {
-      clearInterval(resendTimer);
-    }
-  } else {
-    clearInterval(resendTimer);
-  }
-
   $('#cart-count').textContent = cartLines().reduce((s, l) => s + l.qty, 0);
   const clear = $('#clear-q');
   if (clear) clear.hidden = !(($('#q')?.value || '').trim());
@@ -1107,7 +1096,7 @@ const openAuth = () => {
   if (!modal) return;
   modal.hidden = false;
   const email = $('#auth-email');
-  if (email && isOwner()) email.value = state.session.email;
+  if (email && isOwner() && state.session && state.session.email) email.value = state.session.email;
   setTimeout(() => {
     const pass = $('#auth-pass');
     if (pass) pass.focus();
@@ -1166,31 +1155,6 @@ const writeCustomer = (c) => {
   } catch (e) {}
 };
 
-const sendOtp = async (email) => {
-  const res = await fetch(SB.url + '/auth/v1/otp', {
-    method: 'POST',
-    headers: { apikey: SB.key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, create_user: true })
-  });
-  if (!res.ok) {
-    const t = await res.text();
-    throw new Error(t || 'otp failed');
-  }
-  return true;
-};
-
-const verifyOtp = async (email, token) => {
-  const res = await fetch(SB.url + '/auth/v1/verify', {
-    method: 'POST',
-    headers: { apikey: SB.key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type: 'email', email, token })
-  });
-  if (!res.ok) throw new Error('verify failed');
-  const data = await res.json();
-  if (!data || !data.access_token) throw new Error('no session');
-  return { email: (data.user && data.user.email) || email, access: data.access_token, id: data.user && data.user.id };
-};
-
 const loadCustomerOrders = async () => {
   if (!state.customer || !state.customer.access) return;
   try {
@@ -1238,7 +1202,7 @@ const autoTranslateMissing = async () => {
           try {
             await sbCall('/rest/v1/products?id=eq.' + p.id, {
               method: 'PATCH',
-              headers: { Authorization: 'Bearer ' + state.session.access, 'Content-Type': 'application/json' },
+              headers: { Authorization: 'Bearer ' + ownerToken(), 'Content-Type': 'application/json' },
               body: JSON.stringify({ title_i18n: p.title_i18n, desc_i18n: p.desc_i18n })
             });
           } catch (e) {}
@@ -1302,64 +1266,6 @@ const translateDraftToEnglish = async () => {
     if (btn) {
       btn.disabled = false;
       btn.textContent = T('editor.translate');
-    }
-  }
-};
-
-const sendCustomerCode = async () => {
-  const el = $('#cust-email');
-  const email = (el && el.value || '').trim().toLowerCase();
-  const err = $('#otp-err');
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    if (err) err.textContent = T('account.errEmail');
-    return;
-  }
-  const btn = document.querySelector('[data-a="cust-send"]');
-  if (btn) {
-    btn.disabled = true;
-    btn.classList.add('is-busy');
-  }
-  try {
-    await sendOtp(email);
-    state.otpEmail = email;
-    state.otpStage = 'code';
-    state.otpResendAt = Date.now() + 30000;
-    render();
-    showToast(T('account.codeSentToast'));
-  } catch (e) {
-    if (err) err.textContent = T('account.errSend');
-    if (btn) {
-      btn.disabled = false;
-      btn.classList.remove('is-busy');
-    }
-  }
-};
-
-const verifyCustomerCode = async () => {
-  const code = otpValue();
-  const err = $('#otp-err');
-  if (code.length !== 6) {
-    if (err) err.textContent = T('account.errCode');
-    return;
-  }
-  const btn = document.querySelector('[data-a="cust-verify"]');
-  if (btn) {
-    btn.disabled = true;
-    btn.classList.add('is-busy');
-  }
-  try {
-    const cust = await verifyOtp(state.otpEmail, code);
-    state.customer = cust;
-    writeCustomer(cust);
-    state.otpStage = 'email';
-    await loadCustomerOrders();
-    render();
-    showToast(T('account.welcome'));
-  } catch (e) {
-    if (err) err.textContent = T('account.errVerify');
-    if (btn) {
-      btn.disabled = false;
-      btn.classList.remove('is-busy');
     }
   }
 };
@@ -1551,23 +1457,33 @@ document.addEventListener('click', (e) => {
     const file = $('#ed-file');
     if (file) file.click();
     return;
-  } else if (action === 'cust-send') {
-    sendCustomerCode();
+  } else if (action === 'acc-signin') {
+    doCustomerSignIn();
     return;
-  } else if (action === 'cust-verify') {
-    verifyCustomerCode();
+  } else if (action === 'acc-signup') {
+    doCustomerSignUp();
     return;
-  } else if (action === 'cust-back') {
-    state.otpStage = 'email';
-    state.otpResendAt = 0;
+  } else if (action === 'acc-go-signin') {
+    state.authStage = 'signin';
     render();
     return;
-  } else if (action === 'cust-resend') {
-    resendCustomerCode();
+  } else if (action === 'acc-go-signup') {
+    state.authStage = 'signup';
+    render();
+    return;
+  } else if (action === 'acc-eye') {
+    const pass = $('#acc-pass');
+    const pass2 = $('#acc-pass2');
+    const show = pass && pass.type === 'password';
+    if (pass) pass.type = show ? 'text' : 'password';
+    if (pass2) pass2.type = show ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+    btn.setAttribute('aria-label', show ? T('acc.hide') : T('acc.show'));
     return;
   } else if (action === 'cust-signout') {
     state.customer = null;
     state.customerOrders = [];
+    state.sellerOrders = [];
     writeCustomer(null);
     render();
     return;
