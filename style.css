@@ -1791,3 +1791,90 @@ html[dir="rtl"] .auth-btn:hover .auth-btn-ico { transform: scaleX(-1) translateX
   .auth-back,
   .otp-box { transition: none !important; }
 }
+
+/* ---------- حركات الأزرار والعداد والحذف بالضغط المستمر ---------- */
+@keyframes label-pop {
+  0% { transform: scale(.9); }
+  55% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+
+@keyframes ring-out {
+  from { opacity: .85; transform: scale(.97); }
+  to { opacity: 0; transform: scale(1.09); }
+}
+
+.btn.is-done {
+  position: relative;
+  animation: label-pop .42s cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.btn.is-done::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px rgba(134, 220, 203, .55);
+  animation: ring-out .6s ease-out forwards;
+  pointer-events: none;
+}
+
+@keyframes qty-pop {
+  0% { transform: scale(.72); opacity: .45; }
+  60% { transform: scale(1.16); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.qty-control span.qty-pop { display: inline-block; animation: qty-pop .34s cubic-bezier(.34, 1.56, .64, 1); }
+
+.qty-remove {
+  position: relative;
+  width: 38px;
+  min-height: 38px;
+  padding: 0;
+  overflow: hidden;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+.qty-remove svg { width: 17px; height: 17px; }
+.qty-remove .hold-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(217, 112, 95, .18);
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+html[dir="rtl"] .qty-remove .hold-fill { transform-origin: right center; }
+.qty-remove.is-holding { color: var(--danger); }
+.qty-remove.is-holding .hold-fill { animation: hold-fill .7s linear forwards; }
+
+@keyframes hold-fill { to { transform: scaleX(1); } }
+
+.confetti { position: fixed; inset: 0; z-index: 90; pointer-events: none; overflow: hidden; }
+
+.confetti i {
+  position: absolute;
+  top: 44%;
+  width: 8px;
+  height: 12px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: confetti-fall 1.25s cubic-bezier(.2, .62, .42, 1) forwards;
+}
+
+@keyframes confetti-fall {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg); }
+  100% { opacity: 0; transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--rot)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn.is-done,
+  .qty-control span.qty-pop,
+  .qty-remove.is-holding .hold-fill,
+  .confetti i { animation: none !important; }
+  .btn.is-done::after { display: none; }
+}
