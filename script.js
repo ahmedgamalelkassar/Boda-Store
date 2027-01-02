@@ -1236,7 +1236,7 @@ document.addEventListener('click', (e) => {
   const action = btn.dataset.a;
   const id = btn.dataset.id;
 
-  if (['home', 'cart', 'orders'].includes(action)) {
+  if (['home', 'cart', 'orders', 'account'].includes(action)) {
     state.view = action;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } else if (action === 'collection') {
