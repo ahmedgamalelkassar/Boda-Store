@@ -640,7 +640,7 @@ const checkNewOrders = async () => {
       markOrderSeen(newest.created_at);
       return;
     }
-    if (String(newest.created_at) > seen) {
+    if (Date.parse(newest.created_at) > Date.parse(seen)) {
       state.sellerOrders = list;
       state.incoming = newest;
       render();
@@ -654,6 +654,8 @@ const checkNewOrders = async () => {
 const startOrderWatch = () => {
   if (orderPoll) return;
   unlockAudio();
+  /* من غير وقت مرجعي، أول طلب حقيقي كان بيتسجل كـ«قديم» ومبيرنش */
+  if (!seenOrderAt()) markOrderSeen(new Date().toISOString());
   checkNewOrders();
   orderPoll = setInterval(() => {
     if (!document.hidden) checkNewOrders();
@@ -704,9 +706,14 @@ const waFromPhone = (phone) => {
 };
 
 const renderOrderDetail = () => {
-  if (!isOwner()) return renderHome();
-  const o = (state.sellerOrders || []).find((x) => String(x.id) === String(state.selectedOrderId));
-  if (!o) return renderSeller();
+  const findOrder = (id) =>
+    [...(state.sellerOrders || []), ...(state.customerOrders || [])].find((x) => String(x.id) === String(id));
+  const o = findOrder(state.selectedOrderId);
+  if (!o) return isOwner() ? renderSeller() : renderOrders();
+  const mine = Boolean(state.customer && state.customer.id && String(o.user_id || '') === String(state.customer.id));
+  /* الفاتورة تفتح لصاحب المتجر أو لصاحب الطلب نفسه وبس */
+  if (!isOwner() && !mine) return renderHome();
+  const backAction = isOwner() ? 'seller' : 'orders';
   const items = Array.isArray(o.items) ? o.items : [];
   const ref = o.public_ref || String(o.id || '').slice(0, 8);
   const when = o.created_at ? I18N.fmtDate(o.created_at) : '';
@@ -714,7 +721,7 @@ const renderOrderDetail = () => {
   const wa = waFromPhone(phone);
   return `
     <div class="detail-top">
-      <button class="link-btn back-link" type="button" data-a="seller"><span aria-hidden="true">‹</span> ${esc(T('seller.back'))}</button>
+      <button class="link-btn back-link" type="button" data-a="${backAction}"><span aria-hidden="true">‹</span> ${esc(isOwner() ? T('seller.back') : T('orders.title'))}</button>
     </div>
     <h1 class="page-title">${esc(T('seller.orderNo', { n: ref }))}</h1>
     <div class="panel order-detail">
@@ -1328,7 +1335,7 @@ const renderAccountHome = (c) => {
   <section class="auth-page" data-stage="home">
     ${authOrbs()}
     <div class="auth-card">
-      ${authBackBtn('home', T('auth.back'))}
+      ${authBackBtn('home', T('auth.home'))}
       <div class="auth-head">
         <div class="auth-avatar" aria-hidden="true">${esc(initial)}</div>
         <h1 class="auth-title">${esc(T('auth.hello'))}</h1>
@@ -1398,7 +1405,7 @@ const renderOrders = () => {
       ${state.customerOrders
         .map(
           (o) => `
-        <div class="panel">
+        <div class="panel order-card is-tappable" data-a="open-order" data-id="${esc(o.id)}" role="button" tabindex="0">
           <div class="row" style="padding-top:0">
             <strong>#${esc(String(o.id).slice(0, 6))}</strong>
             <span class="muted">${esc(I18N.fmtDate(o.created_at))}</span>
