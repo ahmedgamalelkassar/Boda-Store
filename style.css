@@ -1950,3 +1950,16 @@ html[dir="rtl"] .hold-btn .hold-fill { transform-origin: right center; }
 .hold-hint { font-size: .8rem; margin-top: 8px; text-align: center; }
 
 .cart-unit { white-space: nowrap; font-size: 12.5px; }
+
+/* زر واتساب في الفاتورة */
+.btn-whatsapp {
+  background: #25d366;
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(37, 211, 102, .32);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+}
+.btn-whatsapp:hover { background: #1fbe5b; }
+.btn-whatsapp svg { flex: none; }
