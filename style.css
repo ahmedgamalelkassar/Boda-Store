@@ -1909,3 +1909,43 @@ html[dir="ltr"] .toolbar .select {
   padding: 0 14px 0 34px;
   background-position: 0 0, right 12px center;
 }
+
+/* ===== صفحة البائع: تبويبات، كروت الطلبات، تفاصيل الطلب ===== */
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.seg {
+  display: inline-flex; gap: 4px; padding: 5px; margin: 0 0 18px;
+  border-radius: var(--pill); background: var(--recess); box-shadow: var(--shadow-in-sm);
+}
+.seg-btn {
+  border: 0; background: transparent; color: var(--muted); font: inherit; font-size: .92rem;
+  padding: 9px 18px; border-radius: var(--pill); cursor: pointer;
+  transition: color .2s ease, background .2s ease, box-shadow .2s ease;
+}
+.seg-btn.is-active { color: var(--text-strong); background: var(--surface-strong); box-shadow: var(--shadow-out-xs); }
+.order-card.is-tappable { cursor: pointer; transition: box-shadow .2s ease, transform .2s ease; }
+.order-card.is-tappable:active { transform: translateY(1px); box-shadow: var(--shadow-in-sm); }
+.order-card-foot { align-items: center; }
+.order-card-meta { display: inline-flex; align-items: center; gap: 10px; }
+.order-card-meta .chev { color: var(--muted); font-size: 1.2rem; line-height: 1; }
+.back-link { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.order-detail .order-items {
+  display: grid; gap: 10px; margin: 14px 0 4px; padding: 14px 0;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+.order-item { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; font-size: .95rem; }
+.order-item .oi-qty { color: var(--muted); }
+.order-item .oi-price { font-weight: 600; color: var(--text-strong); }
+.order-total { margin-top: 12px; }
+.link-phone { color: var(--mint-deep); text-decoration: none; }
+.hold-btn { position: relative; overflow: hidden; width: 100%; margin-top: 14px; justify-content: center; }
+.hold-btn .hold-fill {
+  position: absolute; inset: 0; background: rgba(217, 112, 95, .18);
+  transform: scaleX(0); transform-origin: left center; pointer-events: none;
+}
+html[dir="rtl"] .hold-btn .hold-fill { transform-origin: right center; }
+.hold-btn.is-holding .hold-fill { animation: hold-fill .9s linear forwards; }
+.hold-btn .hold-label { position: relative; z-index: 1; }
+.hold-hint { font-size: .8rem; margin-top: 8px; text-align: center; }

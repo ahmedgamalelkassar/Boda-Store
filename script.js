@@ -79,6 +79,8 @@ const state = {
   authStage: 'signin',
   popId: null,
   sellerOrders: [],
+  sellerTab: 'orders',
+  selectedOrderId: null,
   lastOrder: null,
   draft: { title_i18n: {}, desc_i18n: {}, price: '', size: '', file: null, preview: '' }
 };
@@ -308,13 +310,17 @@ const orderRef = () => {
 
 const placeOrder = async (order) => {
   try {
-    await sbCall('/rest/v1/orders', {
+    const rows = await sbCall('/rest/v1/orders', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + ((state.customer && state.customer.access) || SB.key), Prefer: 'return=minimal' },
+      headers: {
+        Authorization: 'Bearer ' + ((state.customer && state.customer.access) || SB.key),
+        Prefer: 'return=representation'
+      },
       body: JSON.stringify(order)
     });
-    return true;
+    return Array.isArray(rows) && rows[0] ? rows[0] : { ok: true };
   } catch (err) {
+    console.error('[Boda Store] فشل حفظ الطلب:', err && err.message ? err.message : err);
     return false;
   }
 };
@@ -426,48 +432,112 @@ const renderEditor = () => {
   `;
 };
 
-const renderSeller = () => {
-  if (!isOwner()) return renderHome();
+const sellerOrderCard = (o) => {
+  const items = Array.isArray(o.items) ? o.items : [];
+  const when = o.created_at ? I18N.fmtDate(o.created_at) : '';
+  const count = items.reduce((sum, it) => sum + (Number(it.q) || 0), 0);
+  const ref = o.public_ref || String(o.id || '').slice(0, 8);
+  return `
+    <article class="panel order-card is-tappable" data-a="open-order" data-id="${esc(o.id)}" role="button" tabindex="0">
+      <div class="row" style="padding-top:0">
+        <strong>${esc(o.customer_name || T('seller.guestName'))}</strong>
+        <span class="muted">${esc(when)}</span>
+      </div>
+      <div class="row order-card-foot">
+        <span class="status-chip status-${esc(o.status || 'new')}">${esc(statusLabel(o.status))}</span>
+        <span class="order-card-meta">
+          <span class="muted">${esc(T('seller.itemsCount', { n: count }))}</span>
+          <strong class="price">${money(o.total)}</strong>
+          <span class="chev" aria-hidden="true">›</span>
+        </span>
+      </div>
+      <span class="visually-hidden">${esc(T('seller.orderNo', { n: ref }))}</span>
+    </article>`;
+};
+
+const renderSellerOrders = () => {
   const orders = state.sellerOrders || [];
   if (!orders.length) {
     return `
-      <h1 class="page-title">${esc(T('seller.title'))}</h1>
       <div class="empty-state">
         <p class="muted">${esc(T('seller.none'))}</p>
         <button class="btn" type="button" data-a="seller-refresh">${esc(T('seller.refresh'))}</button>
       </div>`;
   }
   return `
+    <div class="toolbar">
+      <span class="muted">${esc(T('seller.count', { n: orders.length }))}</span>
+      <button class="link-btn" type="button" data-a="seller-refresh">${esc(T('seller.refresh'))}</button>
+    </div>
+    ${orders.map(sellerOrderCard).join('')}`;
+};
+
+const renderSeller = () => {
+  if (!isOwner()) return renderHome();
+  const tab = state.sellerTab === 'new' ? 'new' : 'orders';
+  return `
     <h1 class="page-title">${esc(T('seller.title'))}</h1>
-    <div class="toolbar"><span class="muted">${esc(T('seller.count', { n: orders.length }))}</span><button class="link-btn" type="button" data-a="seller-refresh">${esc(T('seller.refresh'))}</button></div>
-    ${orders
-      .map((o) => {
-        const items = Array.isArray(o.items) ? o.items : [];
-        const when = o.created_at ? new Date(o.created_at).toLocaleString('ar-EG') : '';
-        return `
-        <article class="panel order-card">
-          <div class="row" style="padding-top:0">
-            <strong>${esc(o.customer_name || '')}</strong>
-            <span class="muted">${esc(when)}</span>
-          </div>
-          <div class="row"><span class="muted">${esc(T('seller.phone'))}</span><span dir="ltr">${esc(o.phone || '')}</span></div>
-          <div class="row"><span class="muted">${esc(T('seller.address'))}</span><span>${esc(o.address || '')}</span></div>
-          <div class="row" style="align-items:flex-start">
-            <span class="muted">${esc(T('seller.items'))}</span>
-            <span style="text-align:left">${items.map((it) => `${esc(it.t)} × ${esc(it.q)}`).join('<br>')}</span>
-          </div>
-          <div class="row"><span class="muted">${esc(T('seller.total'))}</span><strong class="price">${money(o.total)}</strong></div>
-          <div class="status-row">
-            <span class="status-chip status-${esc(o.status || 'new')}">${esc(statusLabel(o.status))}</span>
-            <div class="actions-row" style="margin:0">
-              <button class="btn btn-sm" type="button" data-a="order-status" data-id="${esc(o.id)}" data-status="contacted">${esc(T('seller.markContacted'))}</button>
-              <button class="btn btn-sm" type="button" data-a="order-status" data-id="${esc(o.id)}" data-status="delivered">${esc(T('seller.markDelivered'))}</button>
-            </div>
-          </div>
-        </article>`;
-      })
-      .join('')}
+    <div class="seg" role="tablist">
+      <button class="seg-btn${tab === 'orders' ? ' is-active' : ''}" type="button" role="tab" aria-selected="${tab === 'orders'}" data-a="seller-tab" data-tab="orders">${esc(T('seller.tabOrders'))}</button>
+      <button class="seg-btn${tab === 'new' ? ' is-active' : ''}" type="button" role="tab" aria-selected="${tab === 'new'}" data-a="seller-tab" data-tab="new">${esc(T('seller.tabNew'))}</button>
+    </div>
+    ${tab === 'new' ? renderEditor() : renderSellerOrders()}
   `;
+};
+
+const waFromPhone = (phone) => {
+  const d = String(phone || '').replace(/[^\d]/g, '');
+  if (!d) return '';
+  if (d.startsWith('20')) return d;
+  if (d.startsWith('0')) return '2' + d;
+  return d;
+};
+
+const renderOrderDetail = () => {
+  if (!isOwner()) return renderHome();
+  const o = (state.sellerOrders || []).find((x) => String(x.id) === String(state.selectedOrderId));
+  if (!o) return renderSeller();
+  const items = Array.isArray(o.items) ? o.items : [];
+  const ref = o.public_ref || String(o.id || '').slice(0, 8);
+  const when = o.created_at ? I18N.fmtDate(o.created_at) : '';
+  const phone = String(o.phone || '');
+  const wa = waFromPhone(phone);
+  return `
+    <div class="detail-top">
+      <button class="link-btn back-link" type="button" data-a="seller"><span aria-hidden="true">‹</span> ${esc(T('seller.back'))}</button>
+    </div>
+    <h1 class="page-title">${esc(T('seller.orderNo', { n: ref }))}</h1>
+    <div class="panel order-detail">
+      <div class="row" style="padding-top:0">
+        <span class="muted">${esc(when)}</span>
+        <span class="status-chip status-${esc(o.status || 'new')}">${esc(statusLabel(o.status))}</span>
+      </div>
+      <div class="row"><span class="muted">${esc(T('seller.customer'))}</span><strong>${esc(o.customer_name || '')}</strong></div>
+      <div class="row"><span class="muted">${esc(T('seller.phone'))}</span>${phone ? `<a class="link-phone" dir="ltr" href="tel:${esc(phone)}">${esc(phone)}</a>` : ''}</div>
+      <div class="row"><span class="muted">${esc(T('seller.address'))}</span><span>${esc(o.address || '')}</span></div>
+      <div class="order-items">
+        ${items.map((it) => `
+          <div class="order-item">
+            <span class="oi-name">${esc(it.t)}</span>
+            <span class="oi-qty">× ${esc(it.q)}</span>
+            <span class="oi-price">${money((Number(it.price) || 0) * (Number(it.q) || 0))}</span>
+          </div>`).join('')}
+      </div>
+      <div class="row order-total"><span class="muted">${esc(T('seller.total'))}</span><strong class="price">${money(o.total)}</strong></div>
+      <div class="actions-row">
+        ${phone ? `<a class="btn" href="tel:${esc(phone)}">${esc(T('seller.call'))}</a>` : ''}
+        ${wa ? `<a class="btn" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">${esc(T('seller.whatsapp'))}</a>` : ''}
+      </div>
+      <div class="actions-row">
+        <button class="btn btn-sm" type="button" data-a="order-status" data-id="${esc(o.id)}" data-status="contacted">${esc(T('seller.markContacted'))}</button>
+        <button class="btn btn-sm" type="button" data-a="order-status" data-id="${esc(o.id)}" data-status="delivered">${esc(T('seller.markDelivered'))}</button>
+      </div>
+      <button class="btn btn-danger hold-btn" type="button" data-hold="delete-order" data-id="${esc(o.id)}">
+        <span class="hold-fill" aria-hidden="true"></span>
+        <span class="hold-label">${esc(T('seller.delete'))}</span>
+      </button>
+      <p class="muted hold-hint">${esc(T('seller.holdHint'))}</p>
+    </div>`;
 };
 
 const waLink = (order) => {
@@ -628,8 +698,6 @@ const renderHome = () => {
       <input id="q" class="search-input" type="search" placeholder="${esc(T('home.searchPlaceholder'))}" aria-label="${esc(T('home.searchAria'))}" value="${esc(current)}">
       <button id="clear-q" class="clear-btn" type="button" aria-label="${esc(T('home.clearSearch'))}" ${hasQuery ? '' : 'hidden'}>×</button>
     </div>
-
-    ${isOwner() ? renderEditor() : ''}
 
     <div class="section-head" id="collection" ${state.products.length ? '' : 'hidden'}>
       <h2>${hasQuery ? esc(T('home.results')) : esc(T('home.featured'))}</h2>
@@ -1021,6 +1089,11 @@ document.addEventListener('submit', (e) => {
 });
 
 const renderOrders = () => {
+  if (isOwner()) {
+    return `
+      <h1 class="page-title">${esc(T('orders.title'))}</h1>
+      ${renderSellerOrders()}`;
+  }
   if (state.customer && state.customerOrders.length) {
     return `
       <h1 class="page-title">${esc(T('orders.title'))}</h1>
@@ -1085,7 +1158,7 @@ const visibleCount = () => {
 };
 
 const syncDock = () => {
-  const active = state.view === 'item' ? 'home' : state.view;
+  const active = state.view === 'item' ? 'home' : state.view === 'order' ? 'seller' : state.view;
   const sellerTab = document.querySelector('.dock-item[data-nav="seller"]');
   if (sellerTab) sellerTab.hidden = !isOwner();
   document.querySelectorAll('.dock-item').forEach((b) => {
@@ -1102,6 +1175,7 @@ const render = () => {
     cart: renderCart,
     orders: renderOrders,
     seller: renderSeller,
+    order: renderOrderDetail,
     account: renderAccount,
     invoice: renderInvoice
   };
@@ -1212,7 +1286,7 @@ const writeCustomer = (c) => {
 const loadCustomerOrders = async () => {
   if (!state.customer || !state.customer.access) return;
   try {
-    const uid = state.customer.uid || '';
+    const uid = state.customer.id || '';
     const own = uid ? '&user_id=eq.' + encodeURIComponent(uid) : '';
     const rows = await sbCall('/rest/v1/orders?select=*' + own + '&order=created_at.desc', {
       headers: { Authorization: 'Bearer ' + state.customer.access }
@@ -1356,6 +1430,55 @@ const refreshSeller = async () => {
   }
 };
 
+const deleteOrder = async (id) => {
+  try {
+    await sbCall('/rest/v1/orders?id=eq.' + encodeURIComponent(id), {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer ' + ownerToken(), Prefer: 'return=minimal' }
+    });
+  } catch (e) {
+    showToast(T('seller.deleteFailed'));
+    return;
+  }
+  state.sellerOrders = (state.sellerOrders || []).filter((o) => String(o.id) !== String(id));
+  state.selectedOrderId = null;
+  state.view = 'seller';
+  render();
+  showToast(T('seller.deleted'));
+};
+
+/* الحذف بالضغط المطوّل: ضغطة عادية مش بتحذف */
+const ORDER_HOLD_MS = 900;
+let orderHoldTimer = null;
+let orderHoldBtn = null;
+const cancelOrderHold = () => {
+  clearTimeout(orderHoldTimer);
+  if (orderHoldBtn) orderHoldBtn.classList.remove('is-holding');
+  orderHoldBtn = null;
+};
+const startOrderHold = (btn) => {
+  cancelOrderHold();
+  orderHoldBtn = btn;
+  btn.classList.add('is-holding');
+  orderHoldTimer = setTimeout(() => {
+    const id = btn.dataset.id;
+    btn.classList.remove('is-holding');
+    orderHoldBtn = null;
+    if (!id) return;
+    try { if (navigator.vibrate) navigator.vibrate(24); } catch (err) {}
+    deleteOrder(id);
+  }, ORDER_HOLD_MS);
+};
+document.addEventListener('pointerdown', (e) => {
+  const btn = e.target.closest ? e.target.closest('[data-hold="delete-order"]') : null;
+  if (!btn) return;
+  e.preventDefault();
+  startOrderHold(btn);
+});
+document.addEventListener('pointerup', cancelOrderHold);
+document.addEventListener('pointercancel', cancelOrderHold);
+document.addEventListener('pointerleave', () => { if (orderHoldBtn) cancelOrderHold(); }, true);
+
 const changeOrderStatus = async (id, status) => {
   try {
     await setOrderStatus(id, status);
@@ -1416,10 +1539,17 @@ const submitOrder = async () => {
     phone: ph,
     address: ad,
     items: lines,
-    total: order.total,
-    public_ref: order.no
+    total: order.total
   });
-  showToast(saved ? T('toast.orderOk') : T('toast.orderLocal'));
+
+  if (saved && saved.public_ref) {
+    order.no = saved.public_ref;
+    if (state.lastOrder) state.lastOrder.no = saved.public_ref;
+    if (state.orders[0]) state.orders[0].no = saved.public_ref;
+    saveState();
+    if (state.view === 'invoice') render();
+  }
+  showToast(saved ? T('toast.orderOk') : T('toast.orderFail'));
 };
 
 const copyInvoice = async (btn) => {
@@ -1522,7 +1652,7 @@ document.addEventListener('click', (e) => {
   const action = btn.dataset.a;
   const id = btn.dataset.id;
 
-  if (['home', 'cart', 'orders', 'account'].includes(action)) {
+  if (['home', 'cart', 'orders', 'account', 'seller'].includes(action)) {
     state.view = action;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } else if (action === 'collection') {
@@ -1632,6 +1762,13 @@ document.addEventListener('click', (e) => {
   } else if (action === 'seller-refresh') {
     refreshSeller();
     return;
+  } else if (action === 'seller-tab') {
+    state.sellerTab = btn.dataset.tab === 'new' ? 'new' : 'orders';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else if (action === 'open-order') {
+    state.selectedOrderId = btn.dataset.id;
+    state.view = 'order';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   } else if (action === 'order-status') {
     changeOrderStatus(btn.dataset.id, btn.dataset.status);
     return;
