@@ -124,6 +124,7 @@ const state = {
   popId: null,
   sellerOrders: [],
   sellerErr: '',
+  incoming: null,
   sellerTab: 'orders',
   selectedOrderId: null,
   lastOrder: null,
@@ -522,6 +523,141 @@ const sellerOrderCard = (o) => {
       </div>
       <span class="visually-hidden">${esc(T('seller.orderNo', { n: ref }))}</span>
     </article>`;
+};
+
+/* =========================================================
+   تنبيه الطلب الجديد: شاشة كاملة + رنة متكررة
+   بيشتغل طول ما الصفحة مفتوحة عند صاحب المتجر
+   ========================================================= */
+const NOTIF_SOUND = 'notif.mp3';
+const ORDER_SEEN_KEY = 'sq_seen_order_at';
+let notifAudio = null;
+let orderPoll = null;
+
+const seenOrderAt = () => {
+  try {
+    return localStorage.getItem(ORDER_SEEN_KEY) || '';
+  } catch (e) {
+    return '';
+  }
+};
+const markOrderSeen = (ts) => {
+  try {
+    if (ts) localStorage.setItem(ORDER_SEEN_KEY, String(ts));
+  } catch (e) {}
+};
+
+const unlockAudio = () => {
+  if (notifAudio) return;
+  try {
+    notifAudio = new Audio(NOTIF_SOUND);
+    notifAudio.loop = true;
+    notifAudio.preload = 'auto';
+  } catch (e) {
+    notifAudio = null;
+  }
+};
+
+const startRing = () => {
+  unlockAudio();
+  if (notifAudio) {
+    try {
+      notifAudio.currentTime = 0;
+      const p = notifAudio.play();
+      if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
+  }
+  try {
+    if (navigator.vibrate) navigator.vibrate([600, 400, 600, 400, 600, 400, 600]);
+  } catch (e) {}
+};
+
+const stopRing = () => {
+  try {
+    if (notifAudio) {
+      notifAudio.pause();
+      notifAudio.currentTime = 0;
+    }
+  } catch (e) {}
+  try {
+    if (navigator.vibrate) navigator.vibrate(0);
+  } catch (e) {}
+};
+
+const dismissIncoming = (openIt) => {
+  const inc = state.incoming;
+  stopRing();
+  state.incoming = null;
+  if (inc && inc.created_at) markOrderSeen(inc.created_at);
+  if (openIt && inc) {
+    state.selectedOrderId = inc.id;
+    state.view = 'order';
+  }
+  render();
+};
+
+const renderIncoming = () => {
+  let el = document.getElementById('incoming-call');
+  if (!state.incoming) {
+    if (el) el.remove();
+    return;
+  }
+  const o = state.incoming;
+  const lines = Array.isArray(o.items) ? o.items : [];
+  const items = lines.map((l) => esc((l.t || '') + ' × ' + (l.q || 1))).join('، ');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'incoming-call';
+    el.className = 'incoming';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `
+    <div class="incoming-card" role="alertdialog" aria-modal="true">
+      <div class="incoming-badge">${esc(T('incoming.title'))}</div>
+      <div class="incoming-name">${esc(o.customer_name || '')}</div>
+      <a class="incoming-phone" href="tel:${esc(o.phone || '')}">${esc(o.phone || '')}</a>
+      <div class="incoming-total">${money(Number(o.total || 0))}</div>
+      ${items ? `<div class="incoming-items">${items}</div>` : ''}
+      ${o.governorate ? `<div class="incoming-gov">${esc(govLabelFor(o.governorate))}</div>` : ''}
+      <div class="incoming-actions">
+        <button class="btn btn-primary" type="button" data-a="incoming-view">${esc(T('incoming.view'))}</button>
+        <button class="btn" type="button" data-a="incoming-dismiss">${esc(T('incoming.dismiss'))}</button>
+      </div>
+    </div>`;
+};
+
+const checkNewOrders = async () => {
+  if (!isOwner() || !ownerToken()) return;
+  try {
+    const rows = await sbCall('/rest/v1/orders?select=*&order=created_at.desc&limit=5', {
+      headers: { Authorization: 'Bearer ' + ownerToken() }
+    });
+    const list = Array.isArray(rows) ? rows : [];
+    if (!list.length) return;
+    const newest = list[0];
+    const seen = seenOrderAt();
+    if (!seen) {
+      markOrderSeen(newest.created_at);
+      return;
+    }
+    if (String(newest.created_at) > seen) {
+      state.sellerOrders = list;
+      state.incoming = newest;
+      render();
+      startRing();
+    }
+  } catch (e) {
+    /* الشبكة قطعت: منعملش حاجة، المحاولة الجاية هتجيب الطلب */
+  }
+};
+
+const startOrderWatch = () => {
+  if (orderPoll) return;
+  unlockAudio();
+  checkNewOrders();
+  orderPoll = setInterval(() => {
+    if (!document.hidden) checkNewOrders();
+  }, 20000);
 };
 
 const renderSellerOrders = () => {
@@ -1331,6 +1467,8 @@ const syncDock = () => {
 const render = () => {
   applyTheme();
   if (state.view === 'seller' && !isOwner()) state.view = 'home';
+  if (isOwner()) startOrderWatch();
+  renderIncoming();
   const views = {
     home: renderHome,
     item: renderItem,
@@ -1997,6 +2135,12 @@ document.addEventListener('click', (e) => {
     return;
   } else if (action === 'seller-refresh') {
     refreshSeller();
+    return;
+  } else if (action === 'incoming-view') {
+    dismissIncoming(true);
+    return;
+  } else if (action === 'incoming-dismiss') {
+    dismissIncoming(false);
     return;
   } else if (action === 'seller-tab') {
     state.sellerTab = btn.dataset.tab === 'new' ? 'new' : 'orders';
