@@ -794,7 +794,6 @@ const renderCart = () => {
           <label for="ad">${esc(T('cart.address'))}</label>
           <input id="ad" class="input" value="${esc(state.checkoutForm.ad)}" placeholder="${esc(T('cart.addressPh'))}">
         </div>
-        <div class="muted">${esc(T('cart.payment'))}</div>
         <div id="form-err" class="err-msg" role="alert"></div>
         <div>
           <button class="btn btn-primary" data-a="order">${esc(T('cart.confirm'))}</button>
