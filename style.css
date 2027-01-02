@@ -1966,3 +1966,7 @@ html[dir="rtl"] .hold-btn .hold-fill { transform-origin: right center; }
 
 /* اختيار المحافظة في الشيك أوت */
 .gov-select { cursor: pointer; }
+
+/* ملاحظة الدفع عند الاستلام اللي بيكتبها صاحب المتجر */
+.detail-cod { margin-top: 12px; font-size: .92rem; color: var(--text); }
+.cart-cod { font-size: 12px; margin-top: 2px; }

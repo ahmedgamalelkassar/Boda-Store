@@ -118,7 +118,7 @@ const state = {
   sellerTab: 'orders',
   selectedOrderId: null,
   lastOrder: null,
-  draft: { title_i18n: {}, desc_i18n: {}, price: '', size: '', file: null, preview: '' }
+  draft: { title_i18n: {}, desc_i18n: {}, price: '', size: '', cod: '', file: null, preview: '' }
 };
 
 const findProduct = (id) => state.products.find((p) => String(p.id) === String(id));
@@ -275,6 +275,7 @@ const loadProducts = async () => {
         image: r.image_url || '',
         title_i18n: r.title_i18n || {},
         desc_i18n: r.desc_i18n || {},
+        cod: r.cod_note || '',
         e: '✧'
       }));
       state.usingSeed = false;
@@ -322,7 +323,8 @@ const saveProduct = async (draft) => {
       size: draft.size,
       image_url: imageUrl,
       title_i18n: cleanI18n(draft.title_i18n),
-      desc_i18n: cleanI18n(draft.desc_i18n)
+      desc_i18n: cleanI18n(draft.desc_i18n),
+      cod_note: String(draft.cod || '').trim()
     })
   });
 };
@@ -458,6 +460,9 @@ const renderEditor = () => {
           <input class="ed-input" data-field="desc" dir="${I18N.META[active].dir}" placeholder="${esc(
             T('editor.desc')
           )}" value="${esc(descVal)}" aria-label="${esc(T('editor.desc'))}">
+          <input class="ed-input" data-field="cod" placeholder="${esc(T('editor.cod'))}" value="${esc(
+            d.cod || ''
+          )}" aria-label="${esc(T('editor.cod'))}">
         </div>
       </div>
       <div class="editor-actions">
@@ -766,7 +771,7 @@ const renderHome = () => {
 
 const renderItem = () => {
  const p=findProduct(state.selectedId); if(!p) return `<div class="empty-state"><p class="muted">${esc(T('empty.productGone'))}</p><button class="btn btn-primary" data-a="home">${esc(T('empty.backToStore'))}</button></div>`;
- return `<div class="breadcrumb"><button data-a="home">${esc(T('detail.home'))}</button><span>/</span><b>${esc(pTitle(p))}</b></div><div class="panel detail-panel"><div class="detail-layout"><div class="detail-visual">${productImage(p)}</div><div class="detail-copy"><h1 class="page-title">${esc(pTitle(p))}</h1>${pDesc(p) ? `<p class="detail-description">${esc(pDesc(p))}</p>` : ''}<div class="detail-price">${money(p.price)}</div>${p.size ? `<div class="detail-sizes"><span class="muted">${esc(T('detail.sizes'))}</span><b>${esc(p.size)}</b></div>` : ''}<div class="actions-row"><button class="btn btn-primary detail-add" data-a="add" data-id="${p.id}">${esc(T('detail.add'))} <span>↗</span></button><button class="btn" data-a="home">${esc(T('invoice.continue'))}</button></div></div></div></div>`;
+ return `<div class="breadcrumb"><button data-a="home">${esc(T('detail.home'))}</button><span>/</span><b>${esc(pTitle(p))}</b></div><div class="panel detail-panel"><div class="detail-layout"><div class="detail-visual">${productImage(p)}</div><div class="detail-copy"><h1 class="page-title">${esc(pTitle(p))}</h1>${pDesc(p) ? `<p class="detail-description">${esc(pDesc(p))}</p>` : ''}<div class="detail-price">${money(p.price)}</div>${p.size ? `<div class="detail-sizes"><span class="muted">${esc(T('detail.sizes'))}</span><b>${esc(p.size)}</b></div>` : ''}${p.cod ? `<div class="detail-cod">◇ ${esc(p.cod)}</div>` : ''}<div class="actions-row"><button class="btn btn-primary detail-add" data-a="add" data-id="${p.id}">${esc(T('detail.add'))} <span>↗</span></button><button class="btn" data-a="home">${esc(T('invoice.continue'))}</button></div></div></div></div>`;
 };
 
 const renderCart = () => {
@@ -795,6 +800,7 @@ const renderCart = () => {
           <div>
             <strong>${esc(p.e)} ${esc(pTitle(p))}</strong>
             <div class="muted cart-unit">${money(p.price)}${qty > 1 ? ' × ' + qty : ''}</div>
+            ${p.cod ? `<div class="muted cart-cod">${esc(p.cod)}</div>` : ''}
           </div>
           <div class="qty-control">
             <button class="btn" data-a="sub" data-id="${p.id}" aria-label="${esc(T('cart.decrease'))}">−</button>
