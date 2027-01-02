@@ -58,6 +58,42 @@ const normalizeDigits = (s) =>
    ========================================================= */
 const SHIPPING_FEE = 60;
 
+/* محافظات مصر: الكود ثابت في الكود والداتابيز، والاسم بيتغيّر مع اللغة */
+const GOVS = [
+  { code: 'cairo', ar: 'القاهرة', en: 'Cairo' },
+  { code: 'giza', ar: 'الجيزة', en: 'Giza' },
+  { code: 'alexandria', ar: 'الإسكندرية', en: 'Alexandria' },
+  { code: 'dakahlia', ar: 'الدقهلية', en: 'Dakahlia' },
+  { code: 'redsea', ar: 'البحر الأحمر', en: 'Red Sea' },
+  { code: 'beheira', ar: 'البحيرة', en: 'Beheira' },
+  { code: 'fayoum', ar: 'الفيوم', en: 'Fayoum' },
+  { code: 'gharbia', ar: 'الغربية', en: 'Gharbia' },
+  { code: 'ismailia', ar: 'الإسماعيلية', en: 'Ismailia' },
+  { code: 'menofia', ar: 'المنوفية', en: 'Menofia' },
+  { code: 'minya', ar: 'المنيا', en: 'Minya' },
+  { code: 'qalyubia', ar: 'القليوبية', en: 'Qalyubia' },
+  { code: 'newvalley', ar: 'الوادي الجديد', en: 'New Valley' },
+  { code: 'suez', ar: 'السويس', en: 'Suez' },
+  { code: 'aswan', ar: 'أسوان', en: 'Aswan' },
+  { code: 'assiut', ar: 'أسيوط', en: 'Assiut' },
+  { code: 'benisuef', ar: 'بني سويف', en: 'Beni Suef' },
+  { code: 'portsaid', ar: 'بورسعيد', en: 'Port Said' },
+  { code: 'damietta', ar: 'دمياط', en: 'Damietta' },
+  { code: 'sharkia', ar: 'الشرقية', en: 'Sharkia' },
+  { code: 'southsinai', ar: 'جنوب سيناء', en: 'South Sinai' },
+  { code: 'kafrelsheikh', ar: 'كفر الشيخ', en: 'Kafr El Sheikh' },
+  { code: 'matrouh', ar: 'مطروح', en: 'Matrouh' },
+  { code: 'luxor', ar: 'الأقصر', en: 'Luxor' },
+  { code: 'qena', ar: 'قنا', en: 'Qena' },
+  { code: 'northsinai', ar: 'شمال سيناء', en: 'North Sinai' },
+  { code: 'sohag', ar: 'سوهاج', en: 'Sohag' }
+];
+const govName = (code) => {
+  const g = GOVS.find((x) => x.code === code);
+  if (!g) return '';
+  return I18N.lang === 'en' ? g.en : g.ar;
+};
+
 const seedProducts = [];
 
 const state = {
@@ -65,7 +101,7 @@ const state = {
   usingSeed: true,
   cart: load('c', {}),
   orders: load('o', []),
-  checkoutForm: load('form', { nm: '', ph: '', ad: '' }),
+  checkoutForm: load('form', { nm: '', ph: '', ad: '', gv: '' }),
   theme: localStorage.getItem('sq_theme') || 'light',
   view: 'home',
   cat: 'all',
@@ -515,6 +551,7 @@ const renderOrderDetail = () => {
       <div class="row"><span class="muted">${esc(T('seller.customer'))}</span><strong>${esc(o.customer_name || '')}</strong></div>
       <div class="row"><span class="muted">${esc(T('seller.phone'))}</span>${phone ? `<a class="link-phone" dir="ltr" href="tel:${esc(phone)}">${esc(phone)}</a>` : ''}</div>
       <div class="row"><span class="muted">${esc(T('seller.address'))}</span><span>${esc(o.address || '')}</span></div>
+      ${o.governorate ? `<div class="row"><span class="muted">${esc(T('seller.governorate'))}</span><span>${esc(o.governorate)}</span></div>` : ''}
       <div class="order-items">
         ${items.map((it) => `
           <div class="order-item">
@@ -546,7 +583,7 @@ const waLink = (order) => {
     T('wa.title'),
     T('wa.name') + ': ' + (order.nm || ''),
     T('wa.phone') + ': ' + (order.ph || ''),
-    T('wa.address') + ': ' + (order.ad || ''),
+    T('wa.address') + ': ' + (order.ad || '') + (order.gv ? ' — ' + order.gv : ''),
     T('wa.items') + ': ' + (order.itemsText || ''),
     T('wa.total') + ': ' + money(order.total)
   ];
@@ -571,7 +608,7 @@ const renderInvoice = () => {
         <div class="invoice-meta">
           <span>${esc(o.date)}</span>
           <span>${esc(o.nm)} — <span dir="ltr">${esc(o.ph)}</span></span>
-          <span>${esc(o.ad)}</span>
+          <span>${esc(o.ad)}${o.gv ? ` — ${esc(o.gv)}` : ''}</span>
         </div>
         <div class="invoice-lines">
           ${(o.lines || [])
@@ -609,7 +646,15 @@ const cartLines = () =>
 const cartSubtotal = () =>
   cartLines().reduce((sum, l) => sum + l.p.price * l.qty, 0);
 
-const shippingCost = () => (cartSubtotal() === 0 ? 0 : SHIPPING_FEE);
+/* سعر الشحن من جدول واحد في site-config.js: SHIPPING_RATES */
+const shippingCost = () => {
+  if (cartSubtotal() === 0) return 0;
+  const rates = CFG.SHIPPING_RATES && typeof CFG.SHIPPING_RATES === 'object' ? CFG.SHIPPING_RATES : {};
+  const fallback = Number(rates.DEFAULT != null ? rates.DEFAULT : SHIPPING_FEE) || 0;
+  const code = (state.checkoutForm && state.checkoutForm.gv) || '';
+  const rate = code && rates[code] != null ? Number(rates[code]) : fallback;
+  return Number.isFinite(rate) ? rate : fallback;
+};
 
 let toastTimer = null;
 const showToast = (msg) => {
@@ -793,6 +838,17 @@ const renderCart = () => {
         <div class="field">
           <label for="ad">${esc(T('cart.address'))}</label>
           <input id="ad" class="input" value="${esc(state.checkoutForm.ad)}" placeholder="${esc(T('cart.addressPh'))}">
+        </div>
+        <div class="field">
+          <label for="gv">${esc(T('cart.governorate'))}</label>
+          <select id="gv" class="input gov-select">
+            <option value="">${esc(T('cart.governoratePh'))}</option>
+            ${GOVS.map(
+              (g) => `<option value="${g.code}"${state.checkoutForm.gv === g.code ? ' selected' : ''}>${esc(
+                I18N.lang === 'en' ? g.en : g.ar
+              )}</option>`
+            ).join('')}
+          </select>
         </div>
         <div id="form-err" class="err-msg" role="alert"></div>
         <div>
@@ -1535,9 +1591,11 @@ const submitOrder = async () => {
   const nm = $('#nm').value.trim();
   const ph = normalizeDigits($('#ph').value.trim());
   const ad = $('#ad').value.trim();
+  const gvCode = ($('#gv')?.value || '').trim();
+  const gv = govName(gvCode);
   const errBox = $('#form-err');
 
-  if (!nm || !/^01[0125]\d{8}$/.test(ph) || !ad) {
+  if (!nm || !/^01[0125]\d{8}$/.test(ph) || !ad || !gv) {
     if (errBox) errBox.textContent = T('cart.errInvalid');
     return;
   }
@@ -1562,6 +1620,7 @@ const submitOrder = async () => {
     nm,
     ph,
     ad,
+    gv,
     lines,
     itemsText: lines.map((l) => `${l.t} × ${l.q}`).join('، '),
     sub,
@@ -1583,6 +1642,7 @@ const submitOrder = async () => {
     customer_name: nm,
     phone: ph,
     address: ad,
+    governorate: gv,
     items: lines,
     total: order.total,
     public_ref: ref
@@ -1857,6 +1917,13 @@ document.addEventListener('input', (e) => {
     state.checkoutForm[e.target.id] = e.target.value;
     saveState();
   }
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'gv') return;
+  state.checkoutForm.gv = e.target.value;
+  saveState();
+  render();
 });
 
 document.addEventListener('input', (e) => {

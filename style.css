@@ -1963,3 +1963,6 @@ html[dir="rtl"] .hold-btn .hold-fill { transform-origin: right center; }
 }
 .btn-whatsapp:hover { background: #1fbe5b; }
 .btn-whatsapp svg { flex: none; }
+
+/* اختيار المحافظة في الشيك أوت */
+.gov-select { cursor: pointer; }
