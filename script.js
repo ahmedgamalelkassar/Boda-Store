@@ -306,16 +306,6 @@ const orderRef = () => {
   }
 };
 
-const orderRef = () => {
-  try {
-    if (window.crypto && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
-    const b = crypto.getRandomValues(new Uint8Array(6));
-    return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('').toUpperCase();
-  } catch (e) {
-    return String(Date.now()).slice(-12);
-  }
-};
-
 const placeOrder = async (order) => {
   try {
     await sbCall('/rest/v1/orders', {
