@@ -663,15 +663,6 @@ const startOrderWatch = () => {
   }, 20000);
 };
 
-const renderNotSeller = () => `
-  <div class="empty-state">
-    <h1 class="page-title">${esc(T('seller.notOwnerTitle'))}</h1>
-    <p class="muted">${esc(T('seller.notOwnerBody'))}</p>
-    ${state.customer && state.customer.email ? `<p class="muted" dir="ltr">${esc(state.customer.email)}</p>` : ''}
-    <button class="btn btn-primary" type="button" data-a="cust-signout">${esc(T('auth.signout'))}</button>
-    <button class="btn" type="button" data-a="home">${esc(T('auth.home'))}</button>
-  </div>`;
-
 const renderSellerOrders = () => {
   const orders = state.sellerOrders || [];
   const warn = state.sellerErr
@@ -1378,9 +1369,13 @@ const renderAccountHome = (c) => {
         <span class="auth-dot" aria-hidden="true"></span>
         <button class="auth-ghost" type="button" data-a="cust-signout">${esc(T('auth.signout'))}</button>
       </div>
-      <button class="auth-btn auth-btn-soft" type="button" data-a="seller">
-        <span class="auth-btn-label">${esc(T('auth.ownerPanel'))}</span>
-      </button>
+      ${
+        isOwner()
+          ? `<button class="auth-btn auth-btn-soft" type="button" data-a="seller">
+               <span class="auth-btn-label">${esc(T('auth.ownerPanel'))}</span>
+             </button>`
+          : ''
+      }
     </div>
   </section>
 `;
@@ -1481,7 +1476,7 @@ const syncDock = () => {
 
 const render = () => {
   applyTheme();
-  if (state.view === 'seller' && !isOwner()) state.view = 'seller-denied';
+  if (state.view === 'seller' && !isOwner()) state.view = 'home';
   if (isOwner()) startOrderWatch();
   renderIncoming();
   const views = {
@@ -1492,8 +1487,7 @@ const render = () => {
     seller: renderSeller,
     order: renderOrderDetail,
     account: renderAccount,
-    invoice: renderInvoice,
-    'seller-denied': renderNotSeller
+    invoice: renderInvoice
   };
 
   const prev = $('#q');
