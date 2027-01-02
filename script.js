@@ -592,6 +592,7 @@ const dismissIncoming = (openIt) => {
   if (openIt && inc) {
     state.selectedOrderId = inc.id;
     state.view = 'order';
+    setHash('order=' + encodeURIComponent(inc.id));
   }
   render();
 };
@@ -714,6 +715,7 @@ const renderOrderDetail = () => {
   /* الفاتورة تفتح لصاحب المتجر أو لصاحب الطلب نفسه وبس */
   if (!isOwner() && !mine) return renderHome();
   const backAction = isOwner() ? 'seller' : 'orders';
+  state.orderBackHash = backAction;
   const items = Array.isArray(o.items) ? o.items : [];
   const ref = o.public_ref || String(o.id || '').slice(0, 8);
   const when = o.created_at ? I18N.fmtDate(o.created_at) : '';
@@ -2037,6 +2039,7 @@ document.addEventListener('click', (e) => {
 
   if (['home', 'cart', 'orders', 'account', 'seller'].includes(action)) {
     state.view = action;
+    if (String(location.hash).startsWith('#order=')) setHash('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } else if (action === 'collection') {
     $('#collection')?.scrollIntoView({ behavior: 'smooth' });
@@ -2160,6 +2163,7 @@ document.addEventListener('click', (e) => {
   } else if (action === 'open-order') {
     state.selectedOrderId = btn.dataset.id;
     state.view = 'order';
+    setHash('order=' + encodeURIComponent(btn.dataset.id));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } else if (action === 'order-status') {
     changeOrderStatus(btn.dataset.id, btn.dataset.status);
@@ -2344,10 +2348,24 @@ if ((state.session && state.session.access) || (state.customer && state.customer
   refreshOwnerFlag().then(() => render());
 }
 
-const hashView = location.hash.replace('#', '');
+const setHash = (v) => {
+  const next = v ? '#' + v : location.pathname + location.search;
+  try {
+    history.replaceState(null, '', next);
+  } catch (e) {}
+};
+
+const hashRaw = location.hash.replace('#', '');
+/* لينك مباشر لفاتورة طلب: #order=<id> — بيفتح الفاتورة بعد ما تحمّل الطلبات */
+const hashOrder = /^order=(.+)$/.exec(hashRaw);
+const hashView = hashOrder ? '' : hashRaw;
 if (['home', 'cart', 'orders', 'item', 'account'].includes(hashView)) {
   state.view = hashView;
   if (hashView === 'item') state.selectedId = state.products[0] && state.products[0].id;
+}
+if (hashOrder) {
+  state.selectedOrderId = decodeURIComponent(hashOrder[1]);
+  state.view = 'order';
 }
 
 render();
