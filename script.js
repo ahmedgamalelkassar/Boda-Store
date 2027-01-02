@@ -93,6 +93,12 @@ const govName = (code) => {
   if (!g) return '';
   return I18N.lang === 'en' ? g.en : g.ar;
 };
+/* الطلبات القديمة كانت بتتخزن بالاسم العربي، والجديدة بالكود — الدالة دي بتغطي الحالتين */
+const govLabelFor = (value) => {
+  if (!value) return '';
+  const g = GOVS.find((x) => x.code === value);
+  return g ? (I18N.lang === 'en' ? g.en : g.ar) : value;
+};
 
 const seedProducts = [];
 
@@ -113,6 +119,8 @@ const state = {
   customerOrders: [],
   authStage: 'signin',
   pendingEmail: '',
+  ownerFlag: false,
+  shipRates: null,
   popId: null,
   sellerOrders: [],
   sellerTab: 'orders',
@@ -144,31 +152,33 @@ const productImage = (p) => {
    2b. Supabase: الإعدادات، الدخول، المنتجات، الأوردرات
    ========================================================= */
 const CFG = window.SITE_CONFIG || {};
-const OWNER_LIST = (() => {
-  const raw = Array.isArray(CFG.OWNER_EMAILS) ? CFG.OWNER_EMAILS : String(CFG.OWNER_EMAILS || CFG.OWNER_EMAIL || '');
-  return (Array.isArray(raw) ? raw : String(raw).split(','))
-    .map((e) => String(e || '').trim().toLowerCase())
-    .filter(Boolean);
-})();
 const SB = {
   url: String(CFG.SUPABASE_URL || '').replace(/\/$/, ''),
   key: CFG.SUPABASE_ANON_KEY || '',
-  owner: OWNER_LIST[0] || '',
-  owners: OWNER_LIST,
   bucket: CFG.STORAGE_BUCKET || 'product-images',
   whatsapp: String(CFG.WHATSAPP_NUMBER || '').replace(/[^\d]/g, '')
 };
 
 const sbReady = () => Boolean(SB.url && SB.key);
-const ownerEmailNow = () => {
-  const raw = (state.session && state.session.email) || (state.customer && state.customer.email) || '';
-  return String(raw).trim().toLowerCase();
-};
-const isOwner = () => {
-  const email = ownerEmailNow();
-  if (!email) return false;
-  if (SB.owners.length) return SB.owners.includes(email);
-  return Boolean(SB.owner && email === SB.owner);
+/* صاحب المتجر بيتحدد من الداتابيز (public.is_owner)، مش من مقارنة إيميلات في الكود */
+const isOwner = () => Boolean(state.ownerFlag);
+const refreshOwnerFlag = async () => {
+  const token = ownerToken();
+  if (!token || !sbReady()) {
+    state.ownerFlag = false;
+    return false;
+  }
+  try {
+    const res = await sbCall('/rest/v1/rpc/is_owner', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token },
+      body: '{}'
+    });
+    state.ownerFlag = res === true;
+  } catch (e) {
+    state.ownerFlag = false;
+  }
+  return state.ownerFlag;
 };
 /* صاحب المتجر بيسجّل دخوله بنفس شاشة الإيميل والباسورد — التوكن بيجي من جلسة العميل */
 const ownerToken = () =>
@@ -346,20 +356,18 @@ const orderRef = () => {
   }
 };
 
-const placeOrder = async (order) => {
+/* الطلب بيتحسب على السيرفر: العميل بيبعت المنتج والكمية بس، والسعر والإجمالي بيتحسبوا في الداتابيز */
+const placeOrder = async (payload) => {
   try {
-    await sbCall('/rest/v1/orders', {
+    const res = await sbCall('/rest/v1/rpc/place_order', {
       method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + ((state.customer && state.customer.access) || SB.key),
-        Prefer: 'return=minimal'
-      },
-      body: JSON.stringify(order)
+      headers: { Authorization: 'Bearer ' + ((state.customer && state.customer.access) || SB.key) },
+      body: JSON.stringify(payload)
     });
-    return true;
+    return res && res.public_ref ? res : null;
   } catch (err) {
     console.error('[Boda Store] فشل حفظ الطلب:', err && err.message ? err.message : err);
-    return false;
+    return null;
   }
 };
 
@@ -556,7 +564,7 @@ const renderOrderDetail = () => {
       <div class="row"><span class="muted">${esc(T('seller.customer'))}</span><strong>${esc(o.customer_name || '')}</strong></div>
       <div class="row"><span class="muted">${esc(T('seller.phone'))}</span>${phone ? `<a class="link-phone" dir="ltr" href="tel:${esc(phone)}">${esc(phone)}</a>` : ''}</div>
       <div class="row"><span class="muted">${esc(T('seller.address'))}</span><span>${esc(o.address || '')}</span></div>
-      ${o.governorate ? `<div class="row"><span class="muted">${esc(T('seller.governorate'))}</span><span>${esc(o.governorate)}</span></div>` : ''}
+      ${o.governorate ? `<div class="row"><span class="muted">${esc(T('seller.governorate'))}</span><span>${esc(govLabelFor(o.governorate))}</span></div>` : ''}
       <div class="order-items">
         ${items.map((it) => `
           <div class="order-item">
@@ -651,14 +659,32 @@ const cartLines = () =>
 const cartSubtotal = () =>
   cartLines().reduce((sum, l) => sum + l.p.price * l.qty, 0);
 
-/* سعر الشحن من جدول واحد في site-config.js: SHIPPING_RATES */
-const shippingCost = () => {
-  if (cartSubtotal() === 0) return 0;
-  const rates = CFG.SHIPPING_RATES && typeof CFG.SHIPPING_RATES === 'object' ? CFG.SHIPPING_RATES : {};
-  const fallback = Number(rates.DEFAULT != null ? rates.DEFAULT : SHIPPING_FEE) || 0;
-  const code = (state.checkoutForm && state.checkoutForm.gv) || '';
-  const rate = code && rates[code] != null ? Number(rates[code]) : fallback;
-  return Number.isFinite(rate) ? rate : fallback;
+/* سعر الشحن من جدول واحد في الداتابيز: public.shipping_rates (بيتحمّل في loadRates) */
+const rateOf = (code) => {
+  const rates = state.shipRates || {};
+  const v = code && rates[code] != null ? Number(rates[code]) : NaN;
+  if (Number.isFinite(v)) return v;
+  const d = Number(rates.__default);
+  return Number.isFinite(d) ? d : SHIPPING_FEE;
+};
+const shippingCost = () => (cartSubtotal() === 0 ? 0 : rateOf((state.checkoutForm && state.checkoutForm.gv) || ''));
+
+const loadRates = async () => {
+  if (!sbReady()) return;
+  try {
+    const rows = await sbCall('/rest/v1/shipping_rates?select=gov_code,price', {
+      headers: { Authorization: 'Bearer ' + SB.key }
+    });
+    if (Array.isArray(rows)) {
+      const map = {};
+      rows.forEach((r) => {
+        map[r.gov_code] = Number(r.price);
+      });
+      state.shipRates = map;
+    }
+  } catch (e) {
+    /* لو الجدول مش متاح، السعر بيرجع للقيمة الافتراضية */
+  }
 };
 
 let toastTimer = null;
@@ -856,6 +882,7 @@ const renderCart = () => {
             ).join('')}
           </select>
         </div>
+        <input id="hp" class="hp-field" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
         <div id="form-err" class="err-msg" role="alert"></div>
         <div>
           <button class="btn btn-primary" data-a="order">${esc(T('cart.confirm'))}</button>
@@ -961,6 +988,11 @@ const busyBtn = (selector, on) => {
 const afterCustomerAuth = async (cust) => {
   state.customer = cust;
   writeCustomer(cust);
+  try {
+    await refreshOwnerFlag();
+  } catch (e) {
+    /* لو الاستعلام فشل، الشاشة بتفضل شاشة عميل */
+  }
   state.customerOrders = [];
   try {
     await loadCustomerOrders();
@@ -1357,6 +1389,7 @@ const doSignIn = async () => {
   }
   try {
     await signIn(email, password);
+    await refreshOwnerFlag();
     if (!isOwner()) {
       state.session = null;
       writeSession(null);
@@ -1598,62 +1631,74 @@ const submitOrder = async () => {
   const ph = normalizeDigits($('#ph').value.trim());
   const ad = $('#ad').value.trim();
   const gvCode = ($('#gv')?.value || '').trim();
-  const gv = govName(gvCode);
   const errBox = $('#form-err');
+  const honey = ($('#hp')?.value || '').trim();
 
-  if (!nm || !/^01[0125]\d{8}$/.test(ph) || !ad || !gv) {
+  /* فخ للبوتات: الحقل ده مخفي ومفروض يفضل فاضي */
+  if (honey) return;
+
+  if (!nm || !/^01[0125]\d{8}$/.test(ph) || !ad || !gvCode) {
+    if (errBox) errBox.textContent = T('cart.errInvalid');
+    return;
+  }
+  if (nm.length > 80 || ad.length > 300) {
     if (errBox) errBox.textContent = T('cart.errInvalid');
     return;
   }
 
+  const items = cartLines().map((l) => ({ product_id: l.p.id, qty: l.qty }));
+  if (!items.length) return;
+
   const orderBtn = document.querySelector('[data-a="order"]');
   if (orderBtn) {
+    orderBtn.disabled = true;
     orderBtn.classList.add('is-done');
     orderBtn.textContent = T('cart.thanks');
-    await new Promise((r) => setTimeout(r, 620));
   }
 
-  const ref = (window.crypto && crypto.randomUUID
-    ? crypto.randomUUID().replace(/-/g, '')
-    : String(Date.now()) + Math.random().toString(16).slice(2)
-  ).slice(0, 12);
-  const lines = cartLines().map((l) => ({ t: pTitle(l.p), q: l.qty, price: l.p.price, total: l.p.price * l.qty }));
-  const sub = cartSubtotal();
-  const ship = shippingCost();
+  /* السيرفر هو اللي بيحدد السعر والإجمالي والشحن */
+  const res = await placeOrder({ p_items: items, p_name: nm, p_phone: ph, p_address: ad, p_gov: gvCode });
+
+  if (!res) {
+    if (orderBtn) {
+      orderBtn.disabled = false;
+      orderBtn.classList.remove('is-done');
+      orderBtn.textContent = T('cart.confirm');
+    }
+    showToast(T('toast.orderFail'));
+    return;
+  }
+
+  const lines = (res.lines || []).map((l) => ({
+    t: l.t,
+    q: Number(l.q),
+    price: Number(l.price),
+    total: Number(l.total)
+  }));
   const order = {
-    no: ref,
+    no: res.public_ref,
     date: new Date().toLocaleString('ar-EG'),
     nm,
     ph,
     ad,
-    gv,
+    gv: govName(gvCode),
     lines,
     itemsText: lines.map((l) => `${l.t} × ${l.q}`).join('، '),
-    sub,
-    ship,
-    total: sub + ship
+    sub: Number(res.sub),
+    ship: Number(res.ship),
+    total: Number(res.total)
   };
 
   state.orders.unshift({ no: order.no, date: order.date, items: order.itemsText, total: order.total, nm, ad });
   state.lastOrder = order;
   state.cart = {};
-  state.checkoutForm = { nm: '', ph: '', ad: '' };
+  state.checkoutForm = { nm: '', ph: '', ad: '', gv: '' };
   state.view = 'invoice';
   saveState();
   render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   burstConfetti();
-
-  const saved = await placeOrder({
-    customer_name: nm,
-    phone: ph,
-    address: ad,
-    governorate: gv,
-    items: lines,
-    total: order.total,
-    public_ref: ref
-  });
-  showToast(saved ? T('toast.orderOk') : T('toast.orderFail'));
+  showToast(T('toast.orderOk'));
 };
 
 const copyInvoice = async (btn) => {
@@ -2051,9 +2096,12 @@ state.customer = readCustomer();
 if (state.customer && state.customer.email) loadCustomerOrders().then(() => render());
 
 state.session = readSession();
-if (state.session && !isOwner()) {
+if (state.session && !state.session.access) {
   state.session = null;
   writeSession(null);
+}
+if ((state.session && state.session.access) || (state.customer && state.customer.access)) {
+  refreshOwnerFlag().then(() => render());
 }
 
 const hashView = location.hash.replace('#', '');
@@ -2064,7 +2112,8 @@ if (['home', 'cart', 'orders', 'item', 'account'].includes(hashView)) {
 
 render();
 
-loadProducts()
+Promise.all([loadProducts(), loadRates()])
+  .then(() => refreshOwnerFlag())
   .then(() => (isOwner() ? loadSellerOrders() : null))
   .then(() => {
     render();
