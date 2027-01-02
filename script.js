@@ -77,6 +77,7 @@ const state = {
   customer: null,
   customerOrders: [],
   authStage: 'signin',
+  pendingEmail: '',
   popId: null,
   sellerOrders: [],
   sellerTab: 'orders',
@@ -933,6 +934,12 @@ const doCustomerSignIn = async () => {
     showToast(T('auth.hello'));
   } catch (e) {
     busyBtn('[data-a="acc-signin"]', false);
+    if (e.code === 'email_not_confirmed') {
+      state.pendingEmail = email;
+      state.authStage = 'check';
+      render();
+      return;
+    }
     accErr(e.code === 'invalid_credentials' || e.status === 400 ? T('acc.errCreds') : T('acc.errNet'));
   }
 };
@@ -944,7 +951,7 @@ const doCustomerSignUp = async () => {
   accErr('');
   if (!email || !pass) return accErr(T('acc.errEmpty'));
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return accErr(T('acc.errEmail'));
-  if (pass.length < 6) return accErr(T('acc.errPass'));
+  if (pass.length < 8) return accErr(T('acc.errPass'));
   if (pass !== pass2) return accErr(T('acc.errMatch'));
   busyBtn('[data-a="acc-signup"]', true);
   try {
@@ -954,9 +961,11 @@ const doCustomerSignUp = async () => {
       showToast(T('acc.welcome'));
       return;
     }
-    /* لو تأكيد الإيميل لسه شغال في Supabase */
+    /* تأكيد الإيميل شغال: بنوديه لشاشة «تأكد من إيميلك» */
     busyBtn('[data-a="acc-signup"]', false);
-    accErr(T('acc.errConfirm'));
+    state.pendingEmail = email;
+    state.authStage = 'check';
+    render();
   } catch (e) {
     busyBtn('[data-a="acc-signup"]', false);
     const msg = String(e.message || '').toLowerCase();
@@ -968,7 +977,44 @@ const doCustomerSignUp = async () => {
   }
 };
 
+const renderCheckEmail = () => {
+  const email = state.pendingEmail || '';
+  return `
+  <section class="auth-page" data-stage="check">
+    ${authOrbs()}
+    <div class="auth-card">
+      ${authBackBtn('acc-go-signin', T('auth.back'))}
+      <div class="auth-head">
+        <div class="auth-mark" aria-hidden="true">${icoMail}</div>
+        <h1 class="auth-title">${esc(T('acc.checkTitle'))}</h1>
+        <p class="auth-sub">${esc(T('acc.checkSub', { email }))}</p>
+      </div>
+      <button class="auth-btn" type="button" data-a="acc-resend">
+        <span class="auth-btn-label">${esc(T('acc.checkResend'))}</span>
+      </button>
+      <div class="auth-links">
+        <button class="auth-ghost" type="button" data-a="acc-go-signin">${esc(T('acc.checkBack'))}</button>
+      </div>
+    </div>
+  </section>
+`;
+};
+
+const resendConfirmation = async () => {
+  const email = state.pendingEmail || ($('#acc-email')?.value || '').trim().toLowerCase();
+  if (!email) return;
+  busyBtn('[data-a="acc-resend"]', true);
+  try {
+    await authApi('/auth/v1/resend', { type: 'signup', email });
+    showToast(T('acc.checkResent'));
+  } catch (e) {
+    showToast(T('acc.checkResendFail'));
+  }
+  busyBtn('[data-a="acc-resend"]', false);
+};
+
 const renderAccountAuth = (stage) => {
+  if (stage === 'check') return renderCheckEmail();
   const isSignup = stage === 'signup';
   return `
   <section class="auth-page" data-stage="${stage}">
@@ -1077,7 +1123,8 @@ const renderAccountHome = (c) => {
 const renderAccount = () => {
   const c = state.customer;
   if (c && c.email) return renderAccountHome(c);
-  return renderAccountAuth(state.authStage === 'signup' ? 'signup' : 'signin');
+  const stage = state.authStage === 'signup' ? 'signup' : state.authStage === 'check' ? 'check' : 'signin';
+  return renderAccountAuth(stage);
 };
 
 document.addEventListener('submit', (e) => {
@@ -1733,6 +1780,9 @@ document.addEventListener('click', (e) => {
     state.authStage = 'signin';
     render();
     return;
+  } else if (action === 'acc-resend') {
+    resendConfirmation();
+    return;
   } else if (action === 'acc-go-signup') {
     state.authStage = 'signup';
     render();
@@ -1912,17 +1962,21 @@ if (!sbReady()) {
     const p = new URLSearchParams(h.slice(1));
     const access = p.get('access_token');
     if (!access) return;
-    const cust = { email: '', access };
+    const cust = { email: '', access, id: '' };
     state.customer = cust;
     writeCustomer(cust);
+    const confirmed = p.get('type') === 'signup';
     history.replaceState(null, '', location.pathname + location.search);
     fetch(SB.url + '/auth/v1/user', { headers: { apikey: SB.key, Authorization: 'Bearer ' + access } })
       .then((r) => (r.ok ? r.json() : null))
       .then((u) => {
         if (u && u.email) {
           state.customer.email = u.email;
+          state.customer.id = u.id || '';
           writeCustomer(state.customer);
-          render();
+          if (confirmed) showToast(T('acc.confirmed'));
+          if (state.customer.id) loadCustomerOrders().then(() => render()).catch(() => render());
+          else render();
         }
       })
       .catch(() => {});
