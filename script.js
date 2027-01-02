@@ -77,6 +77,7 @@ const state = {
   customer: null,
   customerOrders: [],
   authStage: 'signin',
+  popId: null,
   sellerOrders: [],
   lastOrder: null,
   draft: { title_i18n: {}, desc_i18n: {}, price: '', size: '', file: null, preview: '' }
@@ -509,6 +510,7 @@ const renderInvoice = () => {
 
       <div class="invoice-actions no-print">
         <button class="btn btn-primary" type="button" data-a="invoice-print">${esc(T('invoice.print'))}</button>
+        <button class="btn" type="button" data-a="invoice-copy">${esc(T('invoice.copy'))}</button>
         <a class="btn btn-whatsapp" href="${esc(waLink(o))}" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M17.5 14.4c-.3-.2-1.8-.9-2.1-1-.3-.1-.5-.2-.7.1-.2.3-.8 1-.9 1.2-.2.2-.3.2-.6.1-.3-.2-1.2-.5-2.3-1.4-.9-.8-1.4-1.7-1.6-2-.2-.3 0-.5.1-.6l.5-.6c.1-.2.2-.3.3-.5.1-.2 0-.4 0-.5 0-.2-.7-1.6-.9-2.2-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.1 1.1-1.1 2.6s1.1 3 1.3 3.2c.1.2 1.9 3 4.7 4.1 2.3.9 2.8.8 3.3.7.5-.1 1.6-.6 1.8-1.3.2-.6.2-1.2.2-1.3-.1-.2-.3-.2-.6-.4zM12 21.5c-1.7 0-3.3-.4-4.7-1.3l-3.3.9.9-3.2A9.4 9.4 0 0 1 2.6 12C2.6 6.8 6.8 2.6 12 2.6S21.4 6.8 21.4 12 17.2 21.5 12 21.5z"/></svg>
           ${esc(T('invoice.whatsapp'))}
@@ -677,9 +679,13 @@ const renderCart = () => {
           </div>
           <div class="qty-control">
             <button class="btn" data-a="sub" data-id="${p.id}" aria-label="${esc(T('cart.decrease'))}">−</button>
-            <span>${qty}</span>
+            <span class="${state.popId === p.id ? 'qty-pop' : ''}">${qty}</span>
             <button class="btn" data-a="add" data-id="${p.id}" aria-label="${esc(T('cart.increase'))}">+</button>
           </div>
+          <button class="btn qty-remove" type="button" data-a="remove-hold" data-id="${p.id}" aria-label="${esc(T('cart.remove'))}" title="${esc(T('cart.holdHint'))}">
+            <span class="hold-fill" aria-hidden="true"></span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 6.6h14.8"/><path d="M9.2 6.6V4.8h5.6v1.8"/><path d="M6.6 6.6 7.5 20a1.4 1.4 0 0 0 1.4 1.3h6.2A1.4 1.4 0 0 0 16.5 20l.9-13.4"/></svg>
+          </button>
           <div class="price">${money(p.price * qty)}</div>
         </div>
       `
@@ -722,6 +728,44 @@ const renderCart = () => {
       </div>
     </div>
   `;
+};
+
+/* =========================================================
+   حركات صغيرة على الأزرار
+   ========================================================= */
+const reducedMotion = () =>
+  typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const flashLabel = (btn, label, ms = 1300) => {
+  if (!btn) return;
+  if (btn.dataset.prevLabel == null) btn.dataset.prevLabel = btn.textContent;
+  btn.classList.add('is-done');
+  btn.textContent = label;
+  clearTimeout(btn._labelTimer);
+  btn._labelTimer = setTimeout(() => {
+    btn.classList.remove('is-done');
+    if (btn.dataset.prevLabel != null) btn.textContent = btn.dataset.prevLabel;
+    btn.dataset.prevLabel = '';
+  }, ms);
+};
+
+const burstConfetti = () => {
+  if (reducedMotion()) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'confetti';
+  const colors = ['#86dccb', '#6fd0bd', '#3fa392', '#ddf4ef', '#fdfefe'];
+  for (let i = 0; i < 18; i += 1) {
+    const bit = document.createElement('i');
+    bit.style.left = 50 + (Math.random() * 26 - 13) + '%';
+    bit.style.background = colors[i % colors.length];
+    bit.style.setProperty('--dx', (Math.random() * 240 - 120).toFixed(0) + 'px');
+    bit.style.setProperty('--dy', (140 + Math.random() * 220).toFixed(0) + 'px');
+    bit.style.setProperty('--rot', (Math.random() * 540 - 270).toFixed(0) + 'deg');
+    bit.style.animationDelay = (Math.random() * 120).toFixed(0) + 'ms';
+    wrap.appendChild(bit);
+  }
+  document.body.appendChild(wrap);
+  setTimeout(() => wrap.remove(), 1700);
 };
 
 /* =========================================================
@@ -1322,6 +1366,13 @@ const submitOrder = async () => {
     return;
   }
 
+  const orderBtn = document.querySelector('[data-a="order"]');
+  if (orderBtn) {
+    orderBtn.classList.add('is-done');
+    orderBtn.textContent = T('cart.thanks');
+    await new Promise((r) => setTimeout(r, 620));
+  }
+
   const lines = cartLines().map((l) => ({ t: pTitle(l.p), q: l.qty, price: l.p.price, total: l.p.price * l.qty }));
   const sub = cartSubtotal();
   const ship = shippingCost();
@@ -1346,6 +1397,7 @@ const submitOrder = async () => {
   saveState();
   render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  burstConfetti();
 
   const saved = await placeOrder({
     customer_name: nm,
@@ -1356,6 +1408,74 @@ const submitOrder = async () => {
   });
   showToast(saved ? T('toast.orderOk') : T('toast.orderLocal'));
 };
+
+const copyInvoice = async (btn) => {
+  const o = state.lastOrder;
+  if (!o) return;
+  const body = [
+    `${T('invoice.title')} #${o.no}`,
+    o.date,
+    '',
+    ...(o.lines || []).map((l) => `${l.t} × ${l.q}: ${money(l.total)}`),
+    '',
+    `${T('invoice.total')}: ${money(o.total)}`,
+    `${o.nm} — ${o.ph}`,
+    o.ad
+  ].join('\n');
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(body);
+    ok = true;
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = body;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      ok = document.execCommand('copy');
+    } catch (err) {
+      ok = false;
+    }
+    ta.remove();
+  }
+  flashLabel(btn, ok ? T('invoice.copied') : T('invoice.copyFail'), 1800);
+};
+
+let holdTimer = null;
+let holdBtn = null;
+const cancelHold = () => {
+  clearTimeout(holdTimer);
+  if (holdBtn) holdBtn.classList.remove('is-holding');
+  holdBtn = null;
+};
+const startHold = (btn) => {
+  holdBtn = btn;
+  btn.classList.add('is-holding');
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => {
+    const id = btn.dataset.id;
+    btn.classList.remove('is-holding');
+    holdBtn = null;
+    if (!id) return;
+    delete state.cart[id];
+    saveState();
+    render();
+    showToast(T('cart.removed'));
+  }, 700);
+};
+
+document.addEventListener('pointerdown', (e) => {
+  const btn = e.target.closest ? e.target.closest('[data-a="remove-hold"]') : null;
+  if (!btn) return;
+  e.preventDefault();
+  startHold(btn);
+});
+document.addEventListener('pointerup', cancelHold);
+document.addEventListener('pointercancel', cancelHold);
+document.addEventListener('pointerleave', () => { if (holdBtn) cancelHold(); }, true);
 
 document.addEventListener('input', (e) => {
   const field = e.target.dataset ? e.target.dataset.field : null;
@@ -1406,6 +1526,8 @@ document.addEventListener('click', (e) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } else if (action === 'add') {
     const isCardBtn = btn.classList.contains('add-btn');
+    if (btn.closest('.qty-control')) state.popId = id;
+    if (!isCardBtn) flashLabel(btn, T('detail.added'));
     if (isCardBtn && btn.classList.contains('is-added')) return;
     state.cart[id] = (state.cart[id] || 0) + 1;
     showToast(T('toast.added'));
@@ -1429,6 +1551,7 @@ document.addEventListener('click', (e) => {
       state.cart[id] -= 1;
       if (state.cart[id] <= 0) delete state.cart[id];
     }
+    if (btn.closest('.qty-control')) state.popId = id;
   } else if (action === 'auth-submit') {
     doSignIn();
     return;
@@ -1498,6 +1621,9 @@ document.addEventListener('click', (e) => {
     return;
   } else if (action === 'order-status') {
     changeOrderStatus(btn.dataset.id, btn.dataset.status);
+    return;
+  } else if (action === 'invoice-copy') {
+    copyInvoice(btn);
     return;
   } else if (action === 'invoice-print') {
     window.print();
