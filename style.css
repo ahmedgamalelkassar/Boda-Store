@@ -1589,6 +1589,24 @@ html[dir="rtl"] .auth-back svg { transform: scaleX(-1); }
 
 .auth-input::placeholder { color: var(--muted); }
 
+.acc-eye {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  transition: color .2s ease, background .2s ease;
+}
+
+.acc-eye svg { width: 19px; height: 19px; }
+.acc-eye:hover { color: var(--text-strong); background: var(--glass-tint-2); }
+.acc-eye[aria-pressed="true"] { color: var(--mint-deep); }
+
 .auth-err { min-height: 16px; color: var(--danger); font-size: 12.5px; text-align: center; }
 
 .auth-btn {
