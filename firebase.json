@@ -8,6 +8,15 @@
     "site": "bodastore",
     "headers": [
       {
+        "source": "**/*.@(js|css|png|jpg|jpeg|svg|webp|woff2|json)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=300, must-revalidate"
+          }
+        ]
+      },
+      {
         "source": "**",
         "headers": [
           {
@@ -29,6 +38,10 @@
           {
             "key": "Permissions-Policy",
             "value": "geolocation=(), microphone=(), camera=()"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, max-age=0, must-revalidate"
           }
         ]
       }
