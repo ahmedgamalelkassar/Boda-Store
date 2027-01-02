@@ -595,7 +595,7 @@ const renderGrid = () => {
     return `<div class="empty-state"><p class="muted">${esc(T('empty.noProducts'))}</p><button class="btn btn-primary" data-a="reset-filter">${esc(T('empty.showAll'))}</button></div>`;
   return `<div class="grid">${list
     .map(
-      (p) => `<article class="card">
+      (p) => `<article class="card" data-a="open" data-id="${p.id}">
         <div class="product-visual">
           <button class="card-pic" data-a="open" data-id="${p.id}" aria-label="${esc(pTitle(p))}">${productImage(p)}</button>
         </div>
@@ -657,7 +657,7 @@ const renderHome = () => {
 
 const renderItem = () => {
  const p=findProduct(state.selectedId); if(!p) return `<div class="empty-state"><p class="muted">${esc(T('empty.productGone'))}</p><button class="btn btn-primary" data-a="home">${esc(T('empty.backToStore'))}</button></div>`;
- return `<div class="breadcrumb"><button data-a="home">${esc(T('detail.home'))}</button><span>/</span><b>${esc(pTitle(p))}</b></div><div class="panel detail-panel"><div class="detail-layout"><div class="detail-visual">${productImage(p)}</div><div class="detail-copy"><span class="eyebrow">${esc(T('detail.eyebrow'))}</span><h1 class="page-title">${esc(pTitle(p))}</h1><p class="detail-description">${esc(pDesc(p) || T('detail.defaultDesc'))}</p><div class="detail-price">${money(p.price)}</div><div class="detail-assurance"><span>✧</span> ${esc(T('detail.assurance'))}</div><div class="actions-row"><button class="btn btn-primary detail-add" data-a="add" data-id="${p.id}">${esc(T('detail.add'))} <span>↗</span></button><button class="btn" data-a="home">${esc(T('invoice.continue'))}</button></div><div class="detail-benefits"><span>◇ ${esc(T('detail.cod'))}</span><span>◇ ${esc(T('detail.freeShip'))}</span></div></div></div></div>`;
+ return `<div class="breadcrumb"><button data-a="home">${esc(T('detail.home'))}</button><span>/</span><b>${esc(pTitle(p))}</b></div><div class="panel detail-panel"><div class="detail-layout"><div class="detail-visual">${productImage(p)}</div><div class="detail-copy"><span class="eyebrow">${esc(T('detail.eyebrow'))}</span><h1 class="page-title">${esc(pTitle(p))}</h1><p class="detail-description">${esc(pDesc(p) || T('detail.defaultDesc'))}</p><div class="detail-price">${money(p.price)}</div>${p.size ? `<div class="detail-sizes"><span class="muted">${esc(T('detail.sizes'))}</span><b>${esc(p.size)}</b></div>` : ''}<div class="detail-assurance"><span>✧</span> ${esc(T('detail.assurance'))}</div><div class="actions-row"><button class="btn btn-primary detail-add" data-a="add" data-id="${p.id}">${esc(T('detail.add'))} <span>↗</span></button><button class="btn" data-a="home">${esc(T('invoice.continue'))}</button></div><div class="detail-benefits"><span>◇ ${esc(T('detail.cod'))}</span><span>◇ ${esc(T('detail.freeShip'))}</span></div></div></div></div>`;
 };
 
 const renderCart = () => {
@@ -1745,26 +1745,12 @@ document.addEventListener('change', (e) => {
 /* ---------- اختيار اللغة ---------- */
 I18N.init();
 const langBtn = $('#lang-btn');
-const langMenu = $('#lang-menu');
-if (langBtn && langMenu) {
+if (langBtn) {
+  langBtn.removeAttribute('aria-haspopup');
+  langBtn.setAttribute('aria-expanded', 'false');
   langBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    const open = langMenu.hidden;
-    langMenu.hidden = !open;
-    langBtn.setAttribute('aria-expanded', String(open));
-  });
-  langMenu.querySelectorAll('[data-lang-opt]').forEach((b) => {
-    b.addEventListener('click', () => {
-      I18N.setLang(b.dataset.langOpt);
-      langMenu.hidden = true;
-      langBtn.setAttribute('aria-expanded', 'false');
-    });
-  });
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('.lang-wrap')) {
-      langMenu.hidden = true;
-      langBtn.setAttribute('aria-expanded', 'false');
-    }
+    I18N.setLang(I18N.lang === 'ar' ? 'en' : 'ar');
   });
 }
 window.onLangChange = () => {
