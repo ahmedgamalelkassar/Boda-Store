@@ -296,11 +296,31 @@ const loadSellerOrders = async () => {
   state.sellerOrders = Array.isArray(rows) ? rows : [];
 };
 
+const orderRef = () => {
+  try {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
+    const b = crypto.getRandomValues(new Uint8Array(6));
+    return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+  } catch (e) {
+    return String(Date.now()).slice(-12);
+  }
+};
+
+const orderRef = () => {
+  try {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
+    const b = crypto.getRandomValues(new Uint8Array(6));
+    return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+  } catch (e) {
+    return String(Date.now()).slice(-12);
+  }
+};
+
 const placeOrder = async (order) => {
   try {
     await sbCall('/rest/v1/orders', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + SB.key, Prefer: 'return=minimal' },
+      headers: { Authorization: 'Bearer ' + ((state.customer && state.customer.access) || SB.key), Prefer: 'return=minimal' },
       body: JSON.stringify(order)
     });
     return true;
@@ -1202,7 +1222,9 @@ const writeCustomer = (c) => {
 const loadCustomerOrders = async () => {
   if (!state.customer || !state.customer.access) return;
   try {
-    const rows = await sbCall('/rest/v1/orders?select=*&order=created_at.desc', {
+    const uid = state.customer.uid || '';
+    const own = uid ? '&user_id=eq.' + encodeURIComponent(uid) : '';
+    const rows = await sbCall('/rest/v1/orders?select=*' + own + '&order=created_at.desc', {
       headers: { Authorization: 'Bearer ' + state.customer.access }
     });
     state.customerOrders = Array.isArray(rows) ? rows : [];
@@ -1377,7 +1399,7 @@ const submitOrder = async () => {
   const sub = cartSubtotal();
   const ship = shippingCost();
   const order = {
-    no: 1001 + state.orders.length,
+    no: orderRef(),
     date: new Date().toLocaleString('ar-EG'),
     nm,
     ph,
@@ -1404,7 +1426,8 @@ const submitOrder = async () => {
     phone: ph,
     address: ad,
     items: lines,
-    total: order.total
+    total: order.total,
+    public_ref: order.no
   });
   showToast(saved ? T('toast.orderOk') : T('toast.orderLocal'));
 };
@@ -1643,7 +1666,7 @@ document.addEventListener('click', (e) => {
 
     const itemsSummary = cartLines().map((l) => `${pTitle(l.p)} × ${l.qty}`).join('، ');
     state.orders.unshift({
-      no: 1001 + state.orders.length,
+      no: orderRef(),
       date: new Date().toLocaleDateString('ar-EG'),
       items: itemsSummary,
       total: cartSubtotal() + shippingCost(),
