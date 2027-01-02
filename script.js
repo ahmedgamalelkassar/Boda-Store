@@ -132,7 +132,7 @@ const isOwner = () => {
   if (SB.owners.length) return SB.owners.includes(email);
   return Boolean(SB.owner && email === SB.owner);
 };
-/* صاحب المتجر بيسجّل دخوله بكود الإيميل زي العملاء — التوكن بيجي من جلسة العميل */
+/* صاحب المتجر بيسجّل دخوله بنفس شاشة الإيميل والباسورد — التوكن بيجي من جلسة العميل */
 const ownerToken = () =>
   (state.session && state.session.access) || (state.customer && state.customer.access) || '';
 
