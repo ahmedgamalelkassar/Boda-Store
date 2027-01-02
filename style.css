@@ -1948,3 +1948,5 @@ html[dir="rtl"] .hold-btn .hold-fill { transform-origin: right center; }
 .hold-btn.is-holding .hold-fill { animation: hold-fill .9s linear forwards; }
 .hold-btn .hold-label { position: relative; z-index: 1; }
 .hold-hint { font-size: .8rem; margin-top: 8px; text-align: center; }
+
+.cart-unit { white-space: nowrap; font-size: 12.5px; }

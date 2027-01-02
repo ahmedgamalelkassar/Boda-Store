@@ -749,7 +749,7 @@ const renderCart = () => {
         <div class="row">
           <div>
             <strong>${esc(p.e)} ${esc(pTitle(p))}</strong>
-            <div class="muted">${esc(T('cart.perPiece', { price: money(p.price) }))}</div>
+            <div class="muted cart-unit">${money(p.price)}${qty > 1 ? ' × ' + qty : ''}</div>
           </div>
           <div class="qty-control">
             <button class="btn" data-a="sub" data-id="${p.id}" aria-label="${esc(T('cart.decrease'))}">−</button>
